@@ -47,9 +47,11 @@ async function check(type) {
     assert.equal(await $('video').count(), 1)
     assert.equal(await $('footer a[href="http://lakshya02.in"]').innerText(), 'Contact me')
     assert.equal(await $('video').getAttribute('controls'), null)
-    assert.equal(await $('video').getAttribute('muted'), '')
+    assert.equal(await $('video').getAttribute('muted'), null)
     assert.equal(await $('video').getAttribute('loop'), '')
     assert.equal(await $('video').getAttribute('autoplay'), null)
+    assert.equal(await $('video').getAttribute('poster'), null)
+    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
     assert.equal(await $('details').count(), 1)
     assert.equal(await $('#actor').innerText(), 'Street Star')
     const figureBox = await $('figure').boundingBox()
@@ -70,20 +72,21 @@ async function check(type) {
       'demo video should appear left of the walkthrough copy',
     )
     await $('video').scrollIntoViewIfNeeded()
+    if (await $('video').evaluate((video) => video.paused)) await $('#demo-toggle').click()
     await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
-    assert.equal(await $('video').evaluate((video) => video.muted), true)
+    assert.equal(await $('video').evaluate((video) => video.muted), false)
     assert.deepEqual(
       await $('video').evaluate((video) => [video.videoWidth, video.videoHeight]),
       [1280, 720],
       'demo video should use the new landscape source dimensions',
     )
-    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'false')
-    await $('#demo-sound').click()
-    await p.waitForFunction(() => !document.querySelector('#demo-video').muted)
     assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
     await $('#demo-sound').click()
     await p.waitForFunction(() => document.querySelector('#demo-video').muted)
     assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'false')
+    await $('#demo-sound').click()
+    await p.waitForFunction(() => !document.querySelector('#demo-video').muted)
+    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
     await $('#demo-toggle').click()
     await p.waitForFunction(() => document.querySelector('#demo-video').paused)
     await $('#demo-toggle').click()

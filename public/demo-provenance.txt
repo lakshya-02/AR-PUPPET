@@ -1,7 +1,6 @@
 PUPPET STUDIO LANDING DEMO
 
 Output: demo.mp4
-Poster: demo-poster.jpg (frame extracted at 00:00:02)
 Provider: Google Flow, supplied by the project owner
 Model identifier: Unknown; not exposed in the supplied file
 Generated: 2026-12-22 (source file timestamp)
