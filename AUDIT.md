@@ -48,10 +48,15 @@ GitHub origin is configured. CI uses a clean npm install, Gitleaks, dependency a
 | Severity | Open item                                                                                           | Gate                                                                                   |
 | -------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Critical | No known unresolved finding in the reviewed scope                                                   | Continue dependency and host review.                                                   |
-| High     | Public HTTPS delivery under verification                                                            | Verify headers, worker, WASM, model, permissions and CI on the actual origin.          |
 | Medium   | Physical camera latency, fast crossings, occlusion, speaker response and phone thermals             | Complete [hardware checks](docs/DEVICES.md) before broad release.                      |
 | Medium   | Parser and decoder work still occurs locally, hardware and assistive technology coverage incomplete | Import trusted files only. Validate representative textured assets and screen readers. |
 | Low      | Studio JS exceeds Vite's advisory threshold                                                         | Kept off the landing page. Revisit if measured mobile startup is slow.                 |
+
+## Published candidate
+
+[The public site](https://ar-puppet.vercel.app/) passed a signed-out HTTPS smoke test and Chrome two-hand integration with synthetic input. The worker and WASM returned the intended types with immutable caching. The model revalidates. All three used Brotli. The social image returned 200 and a missing asset returned 404. The owner approved the Hobby deployment. The [release workflow](https://github.com/lakshya-02/AR-PUPPET/actions) is the source of truth for hosted test status.
+
+The first hosted run missed a preview strum on a slow renderer. Preview controls now sample gesture deltas on timestamped input events independently of draw speed. Camera gestures already run per detection. The browser check uses a single quick drag to model a flick.
 
 ## Tools used
 

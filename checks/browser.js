@@ -16,7 +16,7 @@ try {
     ],
   })
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
-  page.setDefaultTimeout(10000)
+  page.setDefaultTimeout(30000)
   const errors = []
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 260))
@@ -106,7 +106,7 @@ try {
   const dot = await $('.dot').nth(1).boundingBox()
   await page.mouse.move(dot.x + dot.width / 2, dot.y + 22)
   await page.mouse.down()
-  await page.mouse.move(dot.x + dot.width / 2, dot.y + 185, { steps: 6 })
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + 185)
   await page.mouse.up()
   await page.waitForFunction(() => window.sounded >= 11)
   assert.equal(await $('#chord').inputValue(), 'G')

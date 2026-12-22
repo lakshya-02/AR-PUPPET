@@ -1,5 +1,7 @@
 # Puppet Studio
 
+[Open Puppet Studio](https://ar-puppet.vercel.app/) · [Launch the studio directly](https://ar-puppet.vercel.app/studio.html)
+
 A local AR marionette theatre inspired by [Ibrahim Boona’s demonstration](https://x.com/boona11/status/2134414394822099050). Six original procedural Three.js characters share the existing palm tracker, five-string controls and inverse kinematics. Preview dots and camera frames drive the same spring simulation.
 
 ![Puppet Studio landing page](docs/screens/landing-dark.jpg)

@@ -15,7 +15,7 @@ async function check(type) {
   )
   try {
     const p = await browser.newPage({ viewport: { width: 1366, height: 768 }, colorScheme: 'light' })
-    p.setDefaultTimeout(7000)
+    p.setDefaultTimeout(20000)
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
     const $ = (q) => p.locator(q)

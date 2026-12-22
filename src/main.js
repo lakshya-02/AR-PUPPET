@@ -134,7 +134,11 @@ for (const player of players)
     const button = document.createElement('button')
     button.className = 'dot'
     button.style.setProperty('--color', colors[i])
-    function moveTo(x, y) {
+    // Sample the gesture on input. A slow draw can miss a short strum completely.
+    function sampleGuitar(time) {
+      if (!session && player.character === 'Guitarist') readGuitar(player, player.target, neutral, time)
+    }
+    function moveTo(x, y, time) {
       const w = stage.clientWidth,
         h = stage.clientHeight
       const frame = previewFrame(player, w, h)
@@ -142,16 +146,18 @@ for (const player of players)
         x: (clamp(x, 22, w - 22) - frame.x) / (frame.scale * 3),
         y: (clamp(y, 22, h - 22) - frame.y) / (frame.scale * 3),
       }
+      sampleGuitar(time)
       schedule()
     }
     button.onpointerdown = (e) => {
       if (player.character === 'Guitarist') soundOn()
+      sampleGuitar(e.timeStamp)
       button.setPointerCapture(e.pointerId)
     }
     button.onpointermove = (e) => {
       if (!button.hasPointerCapture(e.pointerId)) return
       const rect = stage.getBoundingClientRect()
-      moveTo(e.clientX - rect.left, rect.bottom - e.clientY)
+      moveTo(e.clientX - rect.left, rect.bottom - e.clientY, e.timeStamp)
     }
     button.onkeydown = (e) => {
       const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[
@@ -163,6 +169,7 @@ for (const player of players)
       moveTo(
         frame.x + player.target[i].x * frame.scale * 3 + delta[0] * 12,
         frame.y + player.target[i].y * frame.scale * 3 + delta[1] * 12,
+        e.timeStamp,
       )
     }
     $('#markers').append(button)
@@ -219,9 +226,9 @@ function prepare(p, w, h, now) {
     motion = controls(p.dots, neutral, mapping, sensitivity)
   }
   if (p.character === 'Guitarist') {
-    if (!session) readGuitar(p, p.dots, neutral, now)
     const elapsed = now - p.guitar.lastHit
-    p.stroke = elapsed < 250 ? -0.45 * p.guitar.velocity * Math.sin((elapsed * Math.PI) / 125) : 0
+    p.stroke =
+      elapsed >= 0 && elapsed < 250 ? -0.45 * p.guitar.velocity * Math.sin((elapsed * Math.PI) / 125) : 0
     if (elapsed < 460) schedule()
   }
   const began = metrics.hidden ? 0 : performance.now()
