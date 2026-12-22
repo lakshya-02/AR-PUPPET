@@ -139,13 +139,13 @@ add a backend.
 
 ## Likely files
 
-| Area                             | Files                                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Clean preview and recording      | `studio.html`, `src/main.js`, `src/style.css`, new `src/recording.js`, `src/music.js`                 |
-| Snapshot and interpolation model | new `src/animation.js`, `src/main.js`, `src/puppet.js` only if a renderer seam is required            |
-| Timeline and sequence files      | `studio.html`, `src/main.js`, `src/style.css`, `src/animation.js`                                     |
-| Grounded movement and gait       | `src/rig.js`, `src/puppet.js`, `src/main.js`, focused tests                                           |
-| Verification and docs            | `test/`, `checks/browser.js`, `ARCHITECTURE.md`, `README.md`, `docs/README.md`, `PROJECT_HANDOVER.md` |
+| Area                             | Files                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------ |
+| Clean preview and recording      | `studio.html`, `src/main.js`, `src/style.css`, new `src/recording.js`, `src/music.js`      |
+| Snapshot and interpolation model | new `src/animation.js`, `src/main.js`, `src/puppet.js` only if a renderer seam is required |
+| Timeline and sequence files      | `studio.html`, `src/main.js`, `src/style.css`, `src/animation.js`                          |
+| Grounded movement and gait       | `src/rig.js`, `src/puppet.js`, `src/main.js`, focused tests                                |
+| Verification and docs            | `test/`, `checks/browser.js`, `ARCHITECTURE.md`, `README.md`, `docs/README.md`             |
 
 ## Acceptance criteria
 

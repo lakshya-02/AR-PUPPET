@@ -11,7 +11,7 @@ how to test and extend it.
 - [Controls and gestures](../README.md#perform-a-show)
 - [Import rig](../README.md#import-a-character)
 - [Tests](../README.md#checks) and [device validation](DEVICES.md)
-- [Audit](../AUDIT.md), [security](../SECURITY.md) and [performance](../PERFORMANCE.md)
+- [Audit](../AUDIT.md) and [security](../SECURITY.md)
 - [Build, deployment and rollback](../DEPLOYMENT.md)
 - [Captured screens](screens/)
 

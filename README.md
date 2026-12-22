@@ -10,7 +10,7 @@ A local AR marionette theatre inspired by [Ibrahim Boona’s demonstration](http
 
 ## Documentation
 
-[Guide](docs/README.md) · [Architecture](ARCHITECTURE.md) · [Audit](AUDIT.md) · [Security](SECURITY.md) · [Performance](PERFORMANCE.md) · [Deployment](DEPLOYMENT.md) · [Changes](CHANGELOG.md)
+[Guide](docs/README.md) · [Architecture](ARCHITECTURE.md) · [Audit](AUDIT.md) · [Security](SECURITY.md) · [Deployment](DEPLOYMENT.md) · [Changes](CHANGELOG.md)
 
 ## Run locally
 
