@@ -43,7 +43,6 @@ async function check(type) {
       if (issues.length) violations.push([label, issues])
     }
     await p.goto(server.resolvedUrls.local[0])
-    await $('#rotation').click()
     await inspect('landing-light')
     await $('#theme').click()
     await inspect('landing-dark')

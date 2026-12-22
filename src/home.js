@@ -1,15 +1,12 @@
 import { characters } from './performance.js'
 const cast = Object.keys(characters)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const rotation = document.querySelector('#rotation')
 const caption = document.querySelector('figcaption span')
 const bill = document.querySelector('.bill')
 const portraits = [document.querySelector('#portrait')]
-const dots = cast.map(() => rotation.appendChild(document.createElement('i')))
 let index = 0,
   target = 0,
   timer,
-  paused = false,
   away = false
 
 function portrait(i) {
@@ -23,10 +20,7 @@ function portrait(i) {
 }
 function schedule() {
   clearTimeout(timer)
-  rotation.hidden = reduced.matches
-  rotation.setAttribute('aria-label', paused ? 'Resume character rotation' : 'Pause character rotation')
-  dots.forEach((dot, i) => dot.classList.toggle('current', i === index))
-  if (away || document.hidden || paused || reduced.matches) return
+  if (away || document.hidden || reduced.matches) return
   portrait((index + 1) % cast.length)
   timer = setTimeout(() => move(1, false), 3000)
 }
@@ -74,10 +68,6 @@ document.querySelectorAll('figcaption button').forEach((button, i) => {
 function reset() {
   target = index
   schedule()
-}
-rotation.onclick = () => {
-  paused = !paused
-  reset()
 }
 document.addEventListener('visibilitychange', reset)
 reduced.addEventListener('change', reset)
