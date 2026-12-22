@@ -72,7 +72,8 @@ document.querySelectorAll('figcaption button').forEach((button, i) => {
 
 const demoVideo = document.querySelector('#demo-video')
 const demoToggle = document.querySelector('#demo-toggle')
-if (demoVideo && demoToggle) {
+const demoSoundToggle = document.querySelector('#demo-sound')
+if (demoVideo && demoToggle && demoSoundToggle) {
   let demoVisible = false
   let userPaused = false
   let manualPlay = false
@@ -82,6 +83,13 @@ if (demoVideo && demoToggle) {
     const playing = !demoVideo.paused
     demoToggle.textContent = playing ? 'Pause preview' : 'Play preview'
     demoToggle.setAttribute('aria-label', playing ? 'Pause video preview' : 'Play video preview')
+  }
+
+  function updateDemoSoundToggle() {
+    const soundOn = !demoVideo.muted
+    demoSoundToggle.textContent = soundOn ? 'Sound on' : 'Sound off'
+    demoSoundToggle.setAttribute('aria-label', soundOn ? 'Mute video sound' : 'Turn video sound on')
+    demoSoundToggle.setAttribute('aria-pressed', String(soundOn))
   }
 
   function syncDemoPlayback() {
@@ -96,6 +104,7 @@ if (demoVideo && demoToggle) {
 
   demoVideo.addEventListener('play', updateDemoToggle)
   demoVideo.addEventListener('pause', updateDemoToggle)
+  demoVideo.addEventListener('volumechange', updateDemoSoundToggle)
   demoToggle.addEventListener('click', () => {
     if (demoVideo.paused) {
       userPaused = false
@@ -106,6 +115,10 @@ if (demoVideo && demoToggle) {
       manualPlay = false
     }
     syncDemoPlayback()
+  })
+  demoSoundToggle.addEventListener('click', () => {
+    demoVideo.muted = !demoVideo.muted
+    updateDemoSoundToggle()
   })
   if (supportsIntersectionObserver) {
     new IntersectionObserver(
@@ -121,6 +134,7 @@ if (demoVideo && demoToggle) {
   window.addEventListener('pagehide', () => demoVideo.pause())
   window.addEventListener('pageshow', syncDemoPlayback)
   updateDemoToggle()
+  updateDemoSoundToggle()
 }
 
 function reset() {

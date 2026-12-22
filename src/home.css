@@ -165,11 +165,16 @@ main section:not(.poster) {
 .demo-media {
   min-width: 0;
 }
+.demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
 #demo video {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 16 / 9;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #181718;

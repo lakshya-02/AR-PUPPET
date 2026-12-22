@@ -1023,11 +1023,20 @@ calibrate.onclick = () => {
 }
 
 const flip = $('#flip')
+const cameraSource = $('#camera-source')
 let preferred = 'user'
+let preferredDeviceId = ''
 const mirrors = { user: true, environment: false }
 mirror.oninput = () => {
   mirrors[preferred] = mirror.checked
   refresh()
+}
+cameraSource.onchange = () => {
+  preferredDeviceId = cameraSource.value
+  if (!session || !preferredDeviceId || preferredDeviceId === session.id) return
+  const previous = session
+  disconnect()
+  start(previous, null, preferredDeviceId, previous.side)
 }
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
@@ -1103,7 +1112,7 @@ function onHands(hands, sourceWidth, sourceHeight) {
   if (status.textContent !== text) status.textContent = text
   schedule()
 }
-async function start(previous = null, recovering = null) {
+async function start(previous = null, recovering = null, deviceId = null, side = null) {
   if (camera.disabled || session || document.hidden) return
   if (!navigator.mediaDevices?.getUserMedia)
     return message('Camera access requires HTTPS or localhost and a supported browser.')
@@ -1122,10 +1131,10 @@ async function start(previous = null, recovering = null) {
   refresh()
   try {
     const result = await openCamera(
-      previous?.next || recovering?.side || preferred,
+      side || previous?.next || recovering?.side || preferred,
       previous,
       () => session === current,
-      recovering?.id,
+      recovering?.id || deviceId || (!previous ? preferredDeviceId : undefined),
     )
     if (!result) return
     const { stream } = result
@@ -1153,6 +1162,13 @@ async function start(previous = null, recovering = null) {
         }
         cameras(current).then((available) => {
           if (session !== current) return
+          cameraSource.replaceChildren(
+            ...current.devices.map(
+              (device, index) => new Option(device.label || `Camera ${index + 1}`, device.deviceId),
+            ),
+          )
+          cameraSource.value = current.id || ''
+          cameraSource.hidden = current.devices.length < 2
           flip.hidden = !available
           flip.title = current.next === 'user' ? 'Switch to front camera' : 'Switch to rear camera'
           flip.setAttribute('aria-label', flip.title)
@@ -1167,12 +1183,13 @@ async function start(previous = null, recovering = null) {
     if (session !== current) return
     if (previous) {
       disconnect()
+      if (deviceId) preferredDeviceId = previous.id || ''
       return start(null, previous)
     }
     const errors = {
       NotAllowedError:
         'Camera permission denied. Allow camera access in your browser settings and try again.',
-      OverconstrainedError: 'Rear camera unavailable. Choose Front and start again.',
+      OverconstrainedError: 'Selected camera unavailable. Choose another camera and try again.',
       NotFoundError: 'No camera found. Connect a webcam and try again.',
       NotReadableError: 'Camera unavailable. Close other apps using it and try again.',
     }

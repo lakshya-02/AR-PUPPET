@@ -80,17 +80,28 @@
             loop
             playsinline
             preload="none"
-            width="960"
-            height="640"
+            width="1280"
+            height="720"
             poster="/demo-poster.jpg"
-            aria-label="Silent Puppet Studio demo showing Solo, Theatre, and Music performances"
+            aria-label="AI-generated puppet animation with hand controls on a theatre stage"
           >
             <source src="/demo.mp4" type="video/mp4" />
             <a href="/demo.mp4">Download the walkthrough video</a>
           </video>
-          <button class="demo-toggle" id="demo-toggle" type="button" aria-label="Play video preview">
-            Play preview
-          </button>
+          <div class="demo-controls" role="group" aria-label="Video controls">
+            <button class="demo-toggle" id="demo-toggle" type="button" aria-label="Play video preview">
+              Play preview
+            </button>
+            <button
+              class="demo-toggle"
+              id="demo-sound"
+              type="button"
+              aria-label="Turn video sound on"
+              aria-pressed="false"
+            >
+              Sound off
+            </button>
+          </div>
         </div>
         <div class="demo-copy">
           <h2 id="demo-title">What you can do</h2>
