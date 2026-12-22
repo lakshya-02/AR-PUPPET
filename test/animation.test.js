@@ -80,3 +80,16 @@ test('capture rejects missing poses and invalid transition durations', () => {
   assert.throws(() => capturePose({ ...player, frame: null }, 640, 480), /no pose/)
   assert.throws(() => capturePose(player, 640, 480, 100), /between 250/)
 })
+
+test('captured physics poses contain only authored scalar channels', () => {
+  const dynamics = { ...player.dynamics, carry: 0.01, points: [{ x: 0, vx: 4 }], last: 100 }
+  const sequence = createSequence(player.character)
+  sequence.keyframes.push(capturePose({ ...player, dynamics }, 640, 480))
+  const restored = parseSequence(JSON.stringify(sequence))
+  assert.deepEqual(restored, JSON.parse(JSON.stringify(sequence)))
+  const output = sampleSequence(sequence, 0, 640, 480)
+  assert.deepEqual(output.secondary, player.dynamics)
+  Object.assign(dynamics, output.secondary)
+  assert.equal(dynamics.last, 100)
+  assert.equal(dynamics.points[0].vx, 4)
+})

@@ -7,6 +7,7 @@ import {
   createSequence,
   defaultTransition,
   keyframeTime,
+  maximumKeyframes,
   parseSequence,
   sampleSequence,
   sequenceDuration,
@@ -249,9 +250,11 @@ function updateStroke(player, now) {
   if (elapsed < 460) schedule()
 }
 function prepare(p, w, h, now) {
-  const { hand, dynamics, mapping, sensitivity } = p
+  const { hand, mapping, sensitivity } = p
+  let { dynamics } = p
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
+    p.wasAuthored = true
     advancePlayback(state, now)
     const pose = sampleSequence(state.sequence, state.playheadMs, w, h)
     p.preview = !session
@@ -266,6 +269,10 @@ function prepare(p, w, h, now) {
     updateStroke(p, now)
     if (state.playing) schedule()
     return
+  }
+  if (p.wasAuthored) {
+    p.wasAuthored = false
+    p.dynamics = dynamics = new Springs()
   }
   p.preview = !session
   let motion
@@ -286,7 +293,8 @@ function prepare(p, w, h, now) {
     schedule()
   } else {
     p.alpha = 1
-    const t = 1 - Math.exp(-16 / (4 + p.smoothing * 0.85))
+    const dt = dynamics.last === null ? 1000 / 60 : clamp(now - dynamics.last, 0, 66.7)
+    const t = 1 - Math.exp(-dt / (4 + p.smoothing * 0.85))
     p.dots = p.dots.map((pt, i) => {
       const dx = p.target[i].x - pt.x,
         dy = p.target[i].y - pt.y
@@ -457,6 +465,8 @@ $('#capture-pose').onclick = () => {
   const player = selected()
   const state = player.animation
   try {
+    if (state.sequence.keyframes.length >= maximumKeyframes)
+      throw new Error(`A sequence can contain at most ${maximumKeyframes} poses.`)
     const duration = transitionLength()
     const sampled =
       state.active && state.sequence.keyframes.length
@@ -638,6 +648,10 @@ function play(p, event) {
   schedule()
 }
 function readGuitar(p, local, neutral, now) {
+  if (p.animation.active) {
+    p.guitar.resetInput()
+    return
+  }
   const chord = p.guitar.chord
   play(p, p.guitar.read(local, neutral, now))
   if (p === selected() && chord !== p.guitar.chord) $('#chord').value = p.guitar.chord

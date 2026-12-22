@@ -1,6 +1,6 @@
 export const animationVersion = 1
 export const defaultTransition = 1000
-const maximumKeyframes = 200
+export const maximumKeyframes = 200
 
 /**
  * @typedef {{x: number, y: number}} Point
@@ -46,8 +46,13 @@ export function capturePose(player, width, height, durationMs = defaultTransitio
     },
     markers: player.frame.markers.map(({ x, y }) => ({ x: x / width, y: y / height })),
     motion: player.motion.map(({ x, y }) => ({ x, y })),
-    secondary: { ...player.dynamics },
+    secondary: selectSecondary(player.dynamics),
   }
+}
+
+/** @param {SecondaryMotion} dynamics @returns {SecondaryMotion} */
+function selectSecondary({ sway = 0, bob = 0, wobble = 0, nod = 0 }) {
+  return { sway, bob, wobble, nod }
 }
 
 /** @param {Sequence} sequence */
@@ -111,7 +116,7 @@ export function sampleSequence(sequence, timeMs, width, height) {
       markers: markers.map(({ x, y }) => ({ x: x * width, y: y * height })),
     },
     motion: motion.map(({ x, y }) => ({ x, y })),
-    secondary: { ...secondary },
+    secondary: selectSecondary(secondary),
   }
 }
 

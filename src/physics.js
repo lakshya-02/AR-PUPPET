@@ -32,6 +32,7 @@ export class Springs {
   carry = 0
   moving = false
   last = null
+  anchorTravel = { x: 0, y: 0 }
 
   advance(target, frame, now, config, tempo = 1) {
     const elapsed = this.last === null ? 1 / 60 : (now - this.last) / 1000
@@ -47,26 +48,44 @@ export class Springs {
     const down = Math.cos(frame.angle) * gravity * 0.00055
     const across = -Math.sin(frame.angle) * frame.side * gravity * 0.00065
     const sag = 0.65 + weight / stiffness
-    // A moving suspension point leaves the body trailing in palm space.
-    if (this.frame && elapsed < 0.15 && this.frame.side === frame.side) {
-      const dx = clamp((frame.x - this.frame.x) / frame.scale, -1, 1)
-      const dy = clamp((frame.y - this.frame.y) / frame.scale, -1, 1)
-      body.vx = clamp(
-        body.vx - frame.side * (dx * Math.cos(frame.angle) + dy * Math.sin(frame.angle)) * jiggle * 0.08,
-        -10,
-        10,
+    // Integrate suspension travel over fixed simulation steps, not render frames.
+    // A long gap, scale change, or reflected hand is a new anchor, not a throw.
+    const dt = clamp(elapsed, 0, 0.0667)
+    if (
+      this.frame &&
+      elapsed > 0 &&
+      elapsed < 0.15 &&
+      this.frame.side === frame.side &&
+      Math.abs(frame.scale / this.frame.scale - 1) < 0.35
+    ) {
+      const dx = (frame.x - this.frame.x) / frame.scale
+      const dy = (frame.y - this.frame.y) / frame.scale
+      const limit = 50 * dt
+      this.anchorTravel.x += clamp(
+        frame.side * (dx * Math.cos(frame.angle) + dy * Math.sin(frame.angle)),
+        -limit,
+        limit,
       )
-      body.vy = clamp(
-        body.vy - (dy * Math.cos(frame.angle) - dx * Math.sin(frame.angle)) * jiggle * 0.05,
-        -10,
-        10,
+      this.anchorTravel.y += clamp(
+        dy * Math.cos(frame.angle) - dx * Math.sin(frame.angle),
+        -limit,
+        limit,
       )
+    } else {
+      this.anchorTravel.x = this.anchorTravel.y = 0
     }
-    this.frame = frame
-    this.carry += clamp(elapsed, 0, 0.0667)
+    this.frame = { ...frame }
+    this.carry += dt
     this.moving = this.carry < step
-    while (this.carry >= step) {
-      this.carry -= step
+    while (this.carry + 1e-10 >= step) {
+      const fraction = Math.min(1, step / this.carry)
+      const dx = this.anchorTravel.x * fraction
+      const dy = this.anchorTravel.y * fraction
+      this.anchorTravel.x -= dx
+      this.anchorTravel.y -= dy
+      this.carry = Math.max(0, this.carry - step)
+      body.vx = clamp(body.vx - dx * jiggle * 0.08, -10, 10)
+      body.vy = clamp(body.vy - dy * jiggle * 0.05, -10, 10)
       let pull = 0,
         lift = 0
       for (let i = 0; i < 6; i++) {
