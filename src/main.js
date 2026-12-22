@@ -1,3 +1,4 @@
+import { openCamera, release, cameras } from './camera.js'
 import './style.css'
 import { track } from './capture.js'
 import { Quality } from './quality.js'
@@ -454,6 +455,12 @@ function refresh() {
   $('#hint').style.visibility = $('#showMarkers').checked ? '' : 'hidden'
   $('#sync').hidden = !duo
   $('#sync').textContent = players.every((p) => p.assist === 'Dance') ? 'Stop dance' : 'Dance together'
+  const lead = mode === 'Music' && editing === 0
+  $('#character').disabled = lead
+  $('#character').title = lead ? 'Music uses the acoustic Guitarist' : 'Select character'
+  $('#import').hidden = lead
+  $('#actions').hidden = mode === 'Music'
+  $('#theatre').hidden = mode !== 'Theatre'
   imported.hidden = imported.disabled = !active.parts
   $('#character').value = active.character
   $('#assist').value = active.assist
@@ -475,23 +482,42 @@ function refresh() {
   updateCalibration()
   schedule()
 }
+const saved = new Map()
 function setMode(name) {
+  if (mode !== name) {
+    saved.set(
+      mode,
+      players.map(({ character, assist }) => ({ character, assist })),
+    )
+    const memory = saved.get(name)
+    if (memory) players.forEach((p, i) => Object.assign(p, memory[i]))
+    else if (mode === 'Music')
+      players.forEach((p, i) => {
+        const d = defaults(i)
+        p.character = d.character
+        p.assist = 'Manual'
+      })
+    if (name !== 'Music') $('#sound').open = false
+    if (mode === 'Music' && !players.some((p) => p.character === 'Guitarist')) stopAudio()
+  }
   importId++
   if (mode !== name && (mode === 'Theatre' || name === 'Theatre')) {
     const theatre = name === 'Theatre'
     for (const id of ['warm', 'floor', 'curtains']) $('#' + id).checked = theatre
-    if (theatre && players[0].character === 'Street Star') players[0].character = 'Kathputli'
+    if (theatre && !saved.has(name) && players[0].character === 'Street Star')
+      players[0].character = 'Kathputli'
     $('#actions').open = theatre
   }
   if (name === 'Music' && mode !== 'Music') {
     $('#partner').checked = duo
     players[0].character = 'Guitarist'
-    players[0].assist = 'Manual'
+    if (!saved.has(name)) players[0].assist = 'Manual'
     players[0].guitar.resetInput()
-    players[1].assist = 'Dance'
+    if (!saved.has(name)) players[1].assist = 'Dance'
     $('#sound').open = true
     soundOn()
   }
+  if (!session) status.textContent = 'Camera off'
   mode = name
   const two = name === 'Music' ? $('#partner').checked : name !== 'Solo'
   if (two !== duo) {
@@ -515,7 +541,7 @@ for (const input of [sensitivity, smoothing])
     selected()[input.id] = +input.value
     refresh()
   }
-for (const input of [strings, mirror, $('#showMarkers')]) input.oninput = refresh
+for (const input of [strings, $('#showMarkers')]) input.oninput = refresh
 $('#reset').onclick = () => {
   stopAudio()
   $('#quality').value = 'Auto'
@@ -525,7 +551,12 @@ $('#reset').onclick = () => {
   $('#debug').onchange()
   for (const p of players) Object.assign(p, defaults(p.index))
   for (const id of ['warm', 'floor', 'curtains']) $('#' + id).checked = false
-  mirror.checked = strings.checked = $('#showMarkers').checked = true
+  mirrors.user = true
+  mirrors.environment = false
+  mirror.checked = mirrors[preferred]
+  strings.checked = $('#showMarkers').checked = true
+  saved.clear()
+  mode = 'Solo'
   setMode('Solo')
 }
 if (!('commandForElement' in HTMLButtonElement.prototype))
@@ -560,8 +591,23 @@ calibrate.onclick = () => {
   schedule()
 }
 
-function release(stream) {
-  stream?.getTracks().forEach((track) => track.stop())
+const flip = $('#flip')
+let preferred = 'user'
+const mirrors = { user: true, environment: false }
+mirror.oninput = () => {
+  mirrors[preferred] = mirror.checked
+  refresh()
+}
+$('#panel').onclick = () =>
+  $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
+function disconnect() {
+  flip.hidden = true
+  session?.dispose?.()
+  session = null
+  release(video.srcObject)
+  video.srcObject = null
+  stage.classList.remove('tracked')
+  clearHands()
 }
 function stopAudio() {
   audio.stop()
@@ -569,14 +615,10 @@ function stopAudio() {
 }
 function stop(error) {
   stopAudio()
-  session?.dispose?.()
+  disconnect()
   $('#debug').checked = false
   $('#debug').onchange()
   for (const player of players) player.assist = 'Manual'
-  session = null
-  clearHands()
-  release(video.srcObject)
-  video.srcObject = null
   calibrate.disabled = true
   stage.classList.remove('live', 'tracked')
   status.textContent = 'Camera off'
@@ -603,7 +645,7 @@ function onHands(hands, sourceWidth, sourceHeight) {
     if (hand.tracking && hand.neutral) {
       count++
       if (player.character === 'Guitarist') readGuitar(player, hand.pose.local, hand.neutral, now)
-      if (player.recognize) {
+      if (mode !== 'Music' && player.recognize) {
         const gesture = recognize(hand.pose.local, hand.neutral)
         if (gesture && !player.gesture && now - player.started > 650) act(player, gesture, now)
         player.gesture = gesture
@@ -630,7 +672,7 @@ function onHands(hands, sourceWidth, sourceHeight) {
   if (status.textContent !== text) status.textContent = text
   schedule()
 }
-async function start() {
+async function start(previous = null, recovering = null) {
   if (camera.disabled || session || document.hidden) return
   if (!navigator.mediaDevices?.getUserMedia)
     return message('Camera access requires HTTPS or localhost and a supported browser.')
@@ -638,22 +680,29 @@ async function start() {
   session = current
   clearHands()
   message()
-  if (cast.some((p) => p.character === 'Guitarist')) soundOn()
+  if (!previous && !recovering && cast.some((p) => p.character === 'Guitarist')) soundOn()
   camera.querySelector('span').textContent = 'Stop camera'
-  status.textContent = 'Allow camera access'
+  status.textContent = previous
+    ? 'Switching camera…'
+    : recovering
+      ? 'Restoring camera…'
+      : 'Allow camera access'
   stage.classList.add('live')
   refresh()
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: $('#facing').value === 'user' ? 'user' : { exact: 'environment' },
-        width: { ideal: 960 },
-        height: { ideal: 720 },
-        frameRate: { ideal: 30 },
-      },
-    })
+    const result = await openCamera(
+      previous?.next || recovering?.side || preferred,
+      previous,
+      () => session === current,
+      recovering?.id,
+    )
+    if (!result) return
+    const { stream } = result
     if (session !== current) return release(stream)
+    Object.assign(current, result)
+    preferred = current.side
+    mirror.checked = mirrors[preferred]
+    refresh()
     video.srcObject = stream
     stream.getVideoTracks()[0].onended = () => {
       if (session === current) stop('Camera disconnected. Reconnect it and start again.')
@@ -667,6 +716,16 @@ async function start() {
       clearHands,
       () => {
         status.textContent = 'Show an open hand'
+        if (recovering) {
+          message('Could not switch cameras. Restored the previous view.')
+          feedback = setTimeout(() => message(), 4000)
+        }
+        cameras(current).then((available) => {
+          if (session !== current) return
+          flip.hidden = !available
+          flip.title = current.next === 'user' ? 'Switch to front camera' : 'Switch to rear camera'
+          flip.setAttribute('aria-label', flip.title)
+        })
       },
       onHands,
       () => {
@@ -675,6 +734,10 @@ async function start() {
     )
   } catch (e) {
     if (session !== current) return
+    if (previous) {
+      disconnect()
+      return start(null, previous)
+    }
     const errors = {
       NotAllowedError:
         'Camera permission denied. Allow camera access in your browser settings and try again.',
@@ -686,11 +749,11 @@ async function start() {
   }
 }
 $('#quality').onchange = schedule
-$('#facing').onchange = () => {
-  if (session) {
-    stop()
-    start()
-  }
+flip.onclick = () => {
+  if (flip.hidden || !session?.next) return
+  const previous = session
+  disconnect()
+  start(previous)
 }
 camera.onclick = () => (session ? stop() : start())
 document.addEventListener('visibilitychange', () => {

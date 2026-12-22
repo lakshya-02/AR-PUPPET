@@ -80,8 +80,8 @@ try {
   }
   await $('#players button:last-child').click()
   await $('#preset').selectOption('Cartoon Dancer')
+  await $('#advanced summary').click()
   await $('#sensitivity').press('ArrowRight')
-  await $('#mapping summary').click()
   await $('#mapping select').first().selectOption('2')
   assert.equal(await $('#mapping select').nth(2).inputValue(), '0')
   await $('#players button:first-child').click()
@@ -163,6 +163,7 @@ try {
     )
   }
   const track = await page.evaluateHandle(() => document.querySelector('video').srcObject.getTracks()[0])
+  await mode('Music')
   await $('#play button').nth(1).click()
   await $('#camera').click()
   assert.equal(await track.evaluate((t) => t.readyState), 'ended')

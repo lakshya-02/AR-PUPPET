@@ -62,8 +62,7 @@ select {
 }
 button,
 .primary,
-.brand,
-.theme {
+.brand {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -119,24 +118,40 @@ svg {
   mask: url('/puppet.svg') center / contain no-repeat;
   background: var(--brand);
 }
-.theme {
-  position: relative;
-  height: 40px;
+#theme {
+  width: 42px;
+  padding: 0;
 }
-.theme svg {
-  position: absolute;
-  pointer-events: none;
-  left: 10px;
-  width: 18px;
+[data-theme='light'] #theme svg:last-child,
+[data-theme='dark'] #theme svg:first-child {
+  display: none;
 }
-.theme select {
-  border: 1px solid var(--line);
-  padding: 0 6px 0 34px;
-  background: var(--surface);
-  border-radius: 8px;
-  height: 100%;
-  font-size: 14px;
-  font-weight: 550;
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: none;
+  }
+  ::view-transition-new(root) {
+    animation: reveal 350ms ease-out;
+  }
+  @keyframes reveal {
+    from {
+      clip-path: circle(0 at var(--reveal));
+    }
+    to {
+      clip-path: circle(150vmax at var(--reveal));
+    }
+  }
+  @supports not (view-transition-name: root) {
+    body,
+    button,
+    aside,
+    select,
+    header {
+      transition:
+        background-color 0.35s,
+        color 0.35s;
+    }
+  }
 }
 :focus-visible {
   outline: 3px solid var(--focus);

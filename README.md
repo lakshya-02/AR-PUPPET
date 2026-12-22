@@ -31,7 +31,7 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. The pag
 4. To re-center the motion, hold the desired open pose and choose **Calibrate pose**. The button is disabled without a usable open hand. Start a new session to clear calibration.
 5. Choose **Stop camera** to release all camera tracks, terminate the worker and restore the preview. If the stage is expanded, exit with its upper-right button or Escape first.
 
-Choose Light, Dark or System in the toolbar. Only a theme override persists. In the studio choose Front or Rear to switch cameras where supported. Changing the live camera restarts tracking. Hiding the page releases video and sound. Quality defaults to Auto. Performance lowers resolution and drops shadows. High Quality favors sharpness.
+Use the sun or moon to switch between Light and Dark. The theme persists. On devices with multiple cameras, start tracking and use the stage's camera switch beside Expand. Front mirrors by default and rear does not. Change each under Advanced settings. Hold an open hand again when the lens changes. Hiding the page releases video and sound. Quality defaults to Auto. Performance lowers resolution and drops shadows. High Quality favors sharpness.
 
 ## Perform a show
 
@@ -42,12 +42,12 @@ Choose Light, Dark or System in the toolbar. Only a theme override persists. In 
 | Theatre | Two performers, warm light, curtains and stage. From the default cast this pairs Kathputli and Folk Dancer. Open **Story gestures** and wave to get a nod from the other performer. |
 | Music   | A gets the acoustic guitar. Enable **Second performer** for a dancing B. From a two-person mode this is already on.                                                                 |
 
-Character, calibration, motion, guitar and finger assignment settings belong to the selected performer. You can pick any character, including the Jester or Robot, in any mode. The camera, backdrop, audio output and visibility toggles are shared. Scroll the controls panel for additional options. A change between one and two hands starts fresh calibration. Open both hands and let them settle.
+Character, calibration, motion, guitar and finger assignment settings belong to the selected performer. Solo, Duo and Theatre accept all characters. Music equips A with the Guitarist and allows an optional second performer. The camera, backdrop, audio output and visibility toggles are shared. Scroll the controls panel for additional options. A change between one and two hands starts fresh calibration. Open both hands and let them settle.
 
 - **Manual** leaves movement to your fingers and physics. **Dance** and **Walk** add movement to your current input. **Dance together** uses the same beat for both puppets. Return to Manual to stop the assistance.
 - **Story gestures** offers Wave, Bow, Jump and Nod. For hands-free cues turn on **Recognize gestures**. Fold your pinky to jump, ring and pinky to wave, index and middle to nod, or all four fingers to bow. Reopen to rearm. Keep recognition off while playing guitar to avoid overlapping cues.
 - **Folk stage** controls curtains, floor and warm light separately. **Audio** includes an optional original plucked accompaniment, volume and mute. Stop camera closes the audio context, clears accompaniment and returns the cast to manual preview.
-- **Physics preset** offers Classic Wooden Marionette, Soft and Bouncy, Realistic Puppet, Cartoon Dancer, Ragdoll and Precision Control. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced physics**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
+- **Physics preset** offers Classic Wooden Marionette, Soft and Bouncy, Realistic Puppet, Cartoon Dancer, Ragdoll and Precision Control. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced settings**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
 
 ## Play the guitar
 

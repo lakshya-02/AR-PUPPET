@@ -24,7 +24,7 @@ async function check(type) {
     const $ = (q) => p.locator(q)
     async function inspect(label, audit = true) {
       await p.evaluate(() => document.fonts.ready)
-      await p.waitForTimeout(210)
+      await p.waitForTimeout(420)
       assert.ok(
         await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         label + ' overflow',
@@ -44,7 +44,7 @@ async function check(type) {
     }
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
-    await $('#theme').selectOption('dark')
+    await $('#theme').click()
     await inspect('landing-dark')
     await p.getByLabel('Next character').click()
     assert.equal(await $('#actor').textContent(), 'Kathputli')
@@ -57,7 +57,7 @@ async function check(type) {
     await p.waitForFunction(
       () => document.querySelector('.dot')?.style.left || document.querySelector('#camera').disabled,
     )
-    assert.equal(await $('#theme').inputValue(), 'dark')
+    assert.equal(await $('#theme').getAttribute('aria-pressed'), 'true')
     if (await $('#camera').isDisabled()) {
       assert.match(await $('#notice').innerText(), /WebGL/)
       console.log(type.name(), 'landing + WebGL unavailable fallback')
@@ -69,10 +69,10 @@ async function check(type) {
     await inspect('landscape', false)
     await p.setViewportSize({ width: 1366, height: 768 })
     await inspect('solo-dark')
-    await $('#theme').selectOption('light')
+    await $('#theme').click()
     await inspect('solo-light')
-    await $('#theme').selectOption('system')
-    assert.equal(await p.evaluate(() => localStorage.getItem('theme')), null)
+    await $('#advanced summary').click()
+    assert.equal(await p.evaluate(() => localStorage.getItem('theme')), 'light')
     await $('#help').focus()
     await p.keyboard.press('Enter')
     await $('dialog').waitFor()
@@ -92,10 +92,13 @@ async function check(type) {
     await p.evaluate(() => {
       for (let i = 0; i < 16; i++) document.querySelectorAll('#modes button')[i % 4].click()
     })
+    await $('#advanced summary').click()
     await $('#reset').click()
     for (const name of ['Duo', 'Theatre', 'Music']) {
-      if (name === 'Theatre') await $('#theme').selectOption('dark')
+      if (name === 'Theatre') await $('#theme').click()
       await $('#modes').getByText(name, { exact: true }).click()
+      assert.equal(await $('#character').isDisabled(), name === 'Music')
+      assert.equal(await $('#theatre').isVisible(), name === 'Theatre')
       await inspect(name.toLowerCase())
     }
     if (chrome) {

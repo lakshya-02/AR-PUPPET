@@ -471,16 +471,6 @@ dialog form {
   opacity: 0.54;
 }
 
-.live ~ aside #calibrate {
-  order: -1;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-.live ~ aside .heading,
-.live ~ aside #players {
-  order: -2;
-}
 #stage.expanded ~ aside {
   visibility: hidden;
 }
@@ -509,18 +499,6 @@ dialog form {
   }
   #modes button {
     padding: 0 8px;
-  }
-  .theme select {
-    padding: 0;
-    width: 42px;
-    color: transparent;
-    appearance: none;
-  }
-  .theme option {
-    color: var(--ink);
-  }
-  .theme svg {
-    left: 12px;
   }
 }
 @media (max-width: 880px) {
@@ -676,5 +654,107 @@ dialog form {
   }
   #preset {
     font-size: 12px;
+  }
+}
+#controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#controls > * {
+  flex-shrink: 0;
+}
+#controls .field {
+  min-height: 40px;
+}
+#controls select {
+  height: 34px;
+  font-size: 13px;
+}
+#controls details {
+  border: 0;
+}
+#controls summary {
+  padding: 12px 0;
+}
+#advanced {
+  margin-top: 6px;
+}
+#advanced h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}
+#intro {
+  margin: 0 0 6px;
+}
+#flip {
+  position: absolute;
+  top: 16px;
+  right: 64px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.live #status {
+  max-width: calc(100% - 132px);
+}
+#panel,
+#stage:not(.live) ~ aside #calibrate {
+  display: none;
+}
+#controls #calibrate {
+  order: -1;
+}
+@media (max-width: 880px) {
+  #panel {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+  }
+  #panel:after {
+    content: '−';
+  }
+  #panel[aria-expanded='false']:after {
+    content: '+';
+  }
+  #panel[aria-expanded='false'] + #controls {
+    display: none;
+  }
+  #controls .heading h2 {
+    display: none;
+  }
+  #controls .heading {
+    position: absolute;
+    right: 0;
+    top: 6px;
+  }
+  #controls {
+    position: relative;
+  }
+  #controls #intro {
+    min-height: 36px;
+    padding-right: 44px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  #controls #calibrate {
+    order: 0;
+  }
+  #controls .heading {
+    z-index: 1;
+  }
+  #controls select {
+    height: 44px;
+  }
+  #flip {
+    right: 56px;
+    top: 8px;
+  }
+  #controls {
+    padding-top: 8px;
   }
 }

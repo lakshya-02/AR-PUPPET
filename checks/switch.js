@@ -1,0 +1,90 @@
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+const fixture = process.env.PUPPET_CAMERA
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } })
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: [
+    '--use-fake-device-for-media-stream',
+    ...(fixture ? ['--use-file-for-fake-video-capture=' + resolve(fixture)] : []),
+  ],
+})
+try {
+  const p = await browser.newPage({ permissions: ['camera'], viewport: { width: 390, height: 844 } })
+  await p.addInitScript(() => {
+    const media = navigator.mediaDevices
+    const capture = media.getUserMedia.bind(media)
+    window.streams = []
+    window.overlap = false
+    media.enumerateDevices = async () =>
+      ['Front', 'Rear'].map((label) => ({ kind: 'videoinput', label, deviceId: label }))
+    media.getUserMedia = async ({ video, audio }) => {
+      if (audio !== false || window.streams.some((s) => s.active)) window.overlap = true
+      const rear = video.deviceId?.exact === 'Rear' || video.facingMode?.exact === 'environment'
+      if (window.fail && rear) throw new DOMException('busy', 'NotReadableError')
+      const stream = await capture({ video: true, audio: false })
+      window.streams.push(stream)
+      const t = stream.getVideoTracks()[0]
+      const settings = t.getSettings()
+      t.getSettings = () => ({
+        ...settings,
+        deviceId: rear ? 'Rear' : 'Front',
+        facingMode: rear ? 'environment' : 'user',
+      })
+      return stream
+    }
+  })
+  await p.goto((process.env.STUDIO_ORIGIN || server.resolvedUrls.local[0]) + 'studio.html')
+  const $ = (q) => p.locator(q)
+  await $('#modes').getByText('Theatre').click()
+  await $('#assist').selectOption('Dance')
+  await $('#preset').selectOption('Precision Control')
+  await $('#panel').click()
+  assert.ok(await $('#character').isHidden())
+  await $('#camera').click()
+  await $('#flip').waitFor()
+  const mirrored = () => p.evaluate(() => document.querySelector('video').classList.contains('mirrored'))
+  assert.ok(await mirrored())
+  const tracked = () =>
+    p.waitForFunction(() => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2)
+  if (fixture) await tracked()
+  const marker = () => $('#threads line').first().getAttribute('x1').then(Number)
+  const x = await marker()
+  await p.evaluate(() => {
+    for (let i = 0; i < 5; i++) document.querySelector('#flip').click()
+  })
+  await $('#flip').waitFor()
+  assert.equal(await mirrored(), false)
+  if (fixture) {
+    await tracked()
+    await p.waitForTimeout(300)
+    assert.ok(Math.abs(x + (await marker()) - (await $('#stage').boundingBox()).width) < 15)
+  }
+  await $('#theme').click()
+  await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  assert.equal(await p.evaluate(() => window.streams.length), 2)
+  assert.equal(await $('#character').inputValue(), 'Kathputli')
+  assert.equal(await $('#assist').inputValue(), 'Dance')
+  assert.equal(await $('#preset').inputValue(), 'Precision Control')
+  await $('#flip').click()
+  await $('#flip').waitFor()
+  assert.ok(await mirrored())
+  await p.evaluate(() => {
+    window.fail = true
+  })
+  await $('#flip').click()
+  await p.getByText(/Restored the previous/).waitFor()
+  assert.ok(await mirrored())
+  await $('#camera').click()
+  assert.ok(
+    await p.evaluate(
+      () => !window.overlap && window.streams.length === 4 && window.streams.every((s) => !s.active),
+    ),
+  )
+  console.log('Simulated camera switch, state, recovery and cleanup passed')
+} finally {
+  await browser.close()
+  await server.close()
+}
