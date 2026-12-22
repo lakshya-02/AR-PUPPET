@@ -169,7 +169,7 @@ main section:not(.poster) {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 16 / 9;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #181718;
