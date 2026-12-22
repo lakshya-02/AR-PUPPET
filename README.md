@@ -6,7 +6,7 @@ A browser-based AR marionette studio. Move a 3D puppet with your hand, animate i
 
 ## Concept demo
 
-<!-- Drop the GitHub video attachment here. -->
+https://github.com/user-attachments/assets/6a012635-ab1e-42f8-832c-1473c5eac648
 
 The concept video contains generated imagery. Try the live studio to see the actual interface and tracking.
 
