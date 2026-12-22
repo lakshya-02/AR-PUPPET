@@ -167,3 +167,18 @@ test('two hands cross, reorder, overlap, lose one stream and recover independent
   assert.ok(hands[0].tracking)
   near(hands[0].sample.x, 432)
 })
+
+test('outward arm controls retain travel near extension without stretching bones', () => {
+  const pose = (x) => {
+    const motion = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    motion[4].x = x
+    return poseRig(motion, false).limbs[4]
+  }
+  const middle = pose(0.2)
+  const outer = pose(1.15)
+  assert.ok(outer.start.distanceTo(outer.end) - middle.start.distanceTo(middle.end) > 0.08)
+  for (const limb of [middle, outer]) {
+    near(limb.start.distanceTo(limb.joint), 0.94)
+    near(limb.joint.distanceTo(limb.end), 0.94)
+  }
+})

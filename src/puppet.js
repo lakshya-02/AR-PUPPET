@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { characters } from './performance.js'
 import { poseRig, solve } from './rig.js'
+import { clamp } from './tracking.js'
 
 const V = T.Vector3
 const surface = (color, roughness = 0.55, metalness = 0) =>
@@ -520,10 +521,14 @@ export function buildActor(scene, name, parts) {
     if (name === 'Guitarist') {
       const fret = [1.39, 1.22, 1.04, 0.89][['C', 'G', 'Am', 'F'].indexOf(guitar?.chord || 'C')]
       for (const i of [0, 4]) {
+        // Let the wrist follow its fingertip in a small playable region while keeping
+        // the strumming hand over the strings and the fretting hand near the neck.
+        const x = clamp(motion[i].x * 0.14, -0.14, 0.14)
+        const y = clamp(motion[i].y * (i === 0 ? 0.17 : 0.1), -0.17, 0.17)
         const point =
           i === 0
-            ? new V(-0.48, -0.4 + (stroke || 0), 1.43)
-            : new V(fret, -0.06 + 0.2 * (fret - 1.1), 1.35)
+            ? new V(-0.48 + x, -0.4 + y + (stroke || 0), 1.43)
+            : new V(fret + x, -0.06 + y + 0.2 * (fret - 1.1), 1.35)
         point.applyQuaternion(body.quaternion).add(pose.origin)
         pose.limbs[i] = solve(pose.limbs[i].start, point, 0.94, new V(i === 0 ? -1 : 1, -1, 0))
       }

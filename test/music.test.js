@@ -62,3 +62,19 @@ test('synthesis produces a bounded, decaying waveform and cleanup closes audio o
   engine.stop()
   assert.equal(closed, 1)
 })
+
+test('distinct guitar fingers can play within one cooldown and simultaneous picks are preserved', () => {
+  const g = new Guitar()
+  g.read(neutral, neutral, 0)
+  assert.equal(g.read(bend(1, 0.5), neutral, 40).pitches.length, 5)
+  const indexAndMiddle = bend(1, 0.5)
+  indexAndMiddle[2] = { ...neutral[2], y: 0.5 }
+  assert.equal(g.read(indexAndMiddle, neutral, 100).pitches.length, 1)
+  assert.equal(g.read(indexAndMiddle, neutral, 180), undefined)
+  g.read(neutral, neutral, 220)
+  const simultaneous = bend(2, 0.5)
+  simultaneous[3] = { ...neutral[3], y: 0.5 }
+  const twoNotes = g.read(simultaneous, neutral, 260)
+  assert.equal(twoNotes.pitches.length, 2)
+  assert.equal(g.hits, 4)
+})

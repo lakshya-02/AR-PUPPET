@@ -19,6 +19,21 @@ export function solve(start, target, length, pole) {
   return { start, joint, end }
 }
 
+// Progressively compress outward reach instead of hitting a hard extension plateau.
+// The final IK solve still preserves both bone lengths.
+function softSolve(start, target, length, pole) {
+  const axis = target.clone().sub(start)
+  const distance = axis.length()
+  const maximum = 2 * length - 0.001
+  const knee = maximum * 0.7
+  if (distance > knee) {
+    const span = maximum - knee
+    const reach = knee + span * (1 - Math.exp(-(distance - knee) / span))
+    target = start.clone().addScaledVector(axis, reach / distance)
+  }
+  return solve(start, target, length, pole)
+}
+
 export function poseRig(motion, preview, { sway = 0, bob = 0 } = {}) {
   const head = motion[2]
   const tilt = (preview ? -0.14 : 0) - head.x * 0.12 - sway
@@ -42,8 +57,8 @@ export function poseRig(motion, preview, { sway = 0, bob = 0 } = {}) {
       Math.min(-0.93, (preview && s < 0 ? -1.75 : -2.38) + f.y * 2.5),
       0.15,
     )
-    limbs[hand] = solve(anchor(s * 0.55, 0.47), palm, 0.94, new Vector3(s * 0.2, -0.65, -1))
-    limbs[foot] = solve(anchor(s * 0.34, -0.67), shoe, 0.97, new Vector3(s * 0.95, 0.65, 1))
+    limbs[hand] = softSolve(anchor(s * 0.55, 0.47), palm, 0.94, new Vector3(s * 0.2, -0.65, -1))
+    limbs[foot] = softSolve(anchor(s * 0.34, -0.67), shoe, 0.97, new Vector3(s * 0.95, 0.65, 1))
   }
   const face = anchor(0.35 * head.x, 1.72 + 0.24 * head.y, 0.17)
   return { origin, tilt, limbs, face }

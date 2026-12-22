@@ -18,6 +18,7 @@ export class Guitar {
   assisted = true
   sensitivity = 1.25
   lastHit = -Infinity
+  lastStrike = []
   lastEvent = ''
   hits = 0
   next = false
@@ -28,7 +29,10 @@ export class Guitar {
   }
 
   strike(string, velocity, now) {
-    if (now - this.lastHit < 115) return
+    if (this.lastHit === -Infinity) this.lastStrike = []
+    // Debounce each finger independently; a different finger is a new note.
+    if (now - (this.lastStrike[string] ?? -Infinity) < 115) return
+    this.lastStrike[string] = now
     if (string === 0 && this.next && this.assisted) this.rotate()
     const notes = chords[this.chord]
     const pitches = string ? [notes[notes.length - 4 + string]] : notes
@@ -66,10 +70,14 @@ export class Guitar {
       if (values[i] < threshold * 0.42) this.latched[i] = false
       if (this.latched[i] || values[i] < threshold) continue
       this.latched[i] = true
-      if (this.latched[0] || hit) continue
+      if (this.latched[0]) continue
       const speed = ((values[i] - prev.values[i]) * 1000) / Math.max(8, now - prev.time)
       if (i === 1 && speed < 0.55 / this.sensitivity) continue
-      hit = this.strike(i - 1, 0.21 + speed * 0.105, now)
+      const note = this.strike(i - 1, 0.21 + speed * 0.105, now)
+      if (!note) continue
+      hit = hit
+        ? { pitches: [...hit.pitches, ...note.pitches], velocity: Math.max(hit.velocity, note.velocity) }
+        : note
     }
     return hit
   }

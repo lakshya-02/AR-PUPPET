@@ -41,3 +41,28 @@ test('gestures preserve hand input and assisted motion follows a shared beat', (
   assert.deepEqual(a.motion, b.motion)
   assert.notEqual(a.motion[0].y, 0)
 })
+
+test('guitar wrists respond to thumb and pinky axes while remaining near the instrument', () => {
+  const scene = new Scene()
+  const actor = buildActor(scene, 'Guitarist')
+  const p = player()
+  p.guitar = { chord: 'C' }
+  const wrists = () => [
+    actor.root.children.at(-11).position.clone(),
+    actor.root.children.at(-2).position.clone(),
+  ]
+  actor.update(p)
+  const initial = wrists()
+  p.motion[0] = { x: 0.9, y: 0.7 }
+  actor.update(p)
+  const thumb = wrists()
+  assert.ok(thumb[0].distanceTo(initial[0]) > 0.05)
+  assert.ok(thumb[0].distanceTo(initial[0]) < 0.3)
+  assert.ok(thumb[1].distanceTo(initial[1]) < 0.001)
+  p.motion[4] = { x: -0.9, y: 0.7 }
+  actor.update(p)
+  const pinky = wrists()
+  assert.ok(pinky[1].distanceTo(thumb[1]) > 0.05)
+  assert.ok(pinky[1].distanceTo(thumb[1]) < 0.3)
+  actor.dispose()
+})
