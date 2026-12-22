@@ -44,6 +44,16 @@ test('hand travel makes the suspended puppet sway and then settle', () => {
   for (let i = 660; i < 1020; i++) sim.advance(target, { ...frame, x: 120 }, (i * 1000) / 60, config)
   assert.ok(Math.abs(sim.sway) < 0.02, `expected damped settling, got ${sim.sway}`)
 })
+test('default fingertip control follows a target promptly without losing its hanging feel', () => {
+  const sim = new Springs()
+  const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  const config = settings()
+  for (let i = 0; i < 240; i++) sim.advance(target, frame, (i * 1000) / 60, config)
+  target[0].x = 0.5
+  for (let i = 240; i < 243; i++) sim.advance(target, frame, (i * 1000) / 60, config)
+  assert.ok(sim.motion[0].x > 0.34, `expected prompt control response, got ${sim.motion[0].x}`)
+  assert.ok(sim.bob < -0.06, `expected the puppet to remain suspended, got ${sim.bob}`)
+})
 test('springs respond immediately, overshoot, damp and settle', () => {
   const soft = run(settings('Soft and Bouncy'))
   assert.ok(soft[0] > 0 && soft[0] < 0.55)

@@ -4,17 +4,45 @@ function direction(info) {
   if (/front|facetime|selfie|avant|frontal/i.test(info.label)) return 'user'
   if (/back|rear|environment|arrière|trasera|rück/i.test(info.label)) return 'environment'
 }
+function preferredInput(devices) {
+  const inputs = devices.filter((device) => device.kind === 'videoinput' && device.deviceId)
+  const nonPhone = inputs.filter(
+    (device) =>
+      !/phone|mobile|iphone|ipad|android|continuity|droidcam|epoccam|iriun|camo/i.test(device.label),
+  )
+  return (
+    nonPhone.find((device) => /web.?cam|integrated|built.?in|internal|laptop/i.test(device.label)) ||
+    nonPhone[0] ||
+    inputs[0]
+  )
+}
+async function inputs(media) {
+  if (!media.enumerateDevices) return []
+  try {
+    return (await media.enumerateDevices()).filter((device) => device.kind === 'videoinput')
+  } catch {
+    return []
+  }
+}
 export async function openCamera(side, previous, active, restoreId) {
   const media = navigator.mediaDevices
   const known = previous?.devices.find((d) => d.deviceId !== previous.id && direction(d) === side)
   const fallback = previous?.devices.find((d) => d.deviceId !== previous.id && !direction(d))
+  const devices = previous ? previous.devices : await inputs(media)
+  const preferred = preferredInput(devices)
   const choices = previous
     ? [
+        restoreId && { deviceId: { exact: restoreId } },
         known && { deviceId: { exact: known.deviceId } },
         { facingMode: { exact: side } },
         fallback && { deviceId: { exact: fallback.deviceId } },
       ]
-    : [restoreId && { deviceId: { exact: restoreId } }, { facingMode: side }].filter(Boolean)
+    : [
+        restoreId && { deviceId: { exact: restoreId } },
+        preferred && { deviceId: { exact: preferred.deviceId } },
+        {},
+        { facingMode: { exact: side } },
+      ]
   let failure
   for (const choice of choices.filter(Boolean)) {
     if (!active()) return
@@ -32,7 +60,8 @@ export async function openCamera(side, previous, active, restoreId) {
       const settings = track.getSettings()
       const id = settings.deviceId || choice.deviceId?.exact
       const actual = direction({ ...settings, label: track.label })
-      if (previous && ((id && id === previous.id) || (actual && actual !== side)))
+      const selected = restoreId && choice.deviceId?.exact === restoreId
+      if (previous && ((id && id === previous.id) || (!selected && actual && actual !== side)))
         throw Error('Camera unchanged')
       return { stream, id, side: actual || side }
     } catch (error) {
