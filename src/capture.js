@@ -12,7 +12,7 @@ export function track(video, count, clearHands, ready, result, failed) {
   let active = true
   let deadline = 0
   const arm = () => {
-    deadline = setTimeout(failed, 30000)
+    deadline = setTimeout(failed, 50000)
   }
   arm()
   worker.onerror = worker.onmessageerror = failed
