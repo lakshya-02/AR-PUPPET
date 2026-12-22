@@ -10,7 +10,7 @@ export const ranges = {
   jiggle: ['Jiggle intensity', 0, 100],
 }
 export const presets = {
-  'Classic Wooden Marionette': [60, 100, 120, 63, 105, 30, 50],
+  'Classic Wooden Marionette': [64, 100, 120, 63, 105, 30, 50],
   'Soft and Bouncy': [95, 85, 75, 36, 75, 73, 72],
   'Realistic Puppet': [90, 123, 145, 78, 115, 28, 32],
   'Cartoon Dancer': [95, 58, 116, 38, 62, 55, 100],
