@@ -46,18 +46,18 @@ export class Springs {
     const body = this.points[5]
     const down = Math.cos(frame.angle) * gravity * 0.00055
     const across = -Math.sin(frame.angle) * frame.side * gravity * 0.00065
+    const sag = 0.65 + weight / stiffness
     // A moving suspension point leaves the body trailing in palm space.
     if (this.frame && elapsed < 0.15 && this.frame.side === frame.side) {
       const dx = clamp((frame.x - this.frame.x) / frame.scale, -1, 1)
       const dy = clamp((frame.y - this.frame.y) / frame.scale, -1, 1)
       body.vx = clamp(
-        body.vx -
-          frame.side * (dx * Math.cos(frame.angle) + dy * Math.sin(frame.angle)) * jiggle * 0.035,
+        body.vx - frame.side * (dx * Math.cos(frame.angle) + dy * Math.sin(frame.angle)) * jiggle * 0.08,
         -10,
         10,
       )
       body.vy = clamp(
-        body.vy - (dy * Math.cos(frame.angle) - dx * Math.sin(frame.angle)) * jiggle * 0.024,
+        body.vy - (dy * Math.cos(frame.angle) - dx * Math.sin(frame.angle)) * jiggle * 0.05,
         -10,
         10,
       )
@@ -74,8 +74,8 @@ export class Springs {
         const speed = frequency * (i === 5 ? 0.52 : i === 2 ? 0.81 : i === 1 || i === 3 ? 0.9 : 1)
         const k = speed * speed,
           drag = (2 * speed * damping) / 100
-        const x = i === 5 ? clamp(pull * 0.07, -0.22, 0.22) : target[i].x + across
-        const y = i === 5 ? clamp(lift * 0.055, -0.2, 0.2) : target[i].y - down
+        const x = i === 5 ? clamp(pull * 0.07 + across * sag, -0.35, 0.35) : target[i].x + across
+        const y = i === 5 ? clamp(lift * 0.055 - down * sag, -0.45, 0.2) : target[i].y - down
         p.vx = integrate(p.x, p.vx, x, k, drag)
         p.vy = integrate(p.y, p.vy, y, k, drag)
         p.x = clamp(p.x + p.vx * step, -1.5, 1.5)
