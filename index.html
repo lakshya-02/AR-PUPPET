@@ -76,32 +76,18 @@
         <div class="demo-media">
           <video
             id="demo-video"
-            muted
             loop
             playsinline
-            preload="none"
+            preload="metadata"
+            tabindex="0"
             width="1280"
             height="720"
             poster="/demo-poster.jpg"
-            aria-label="AI-generated puppet animation with hand controls on a theatre stage"
+            aria-label="AI-generated puppet animation. Press Space to pause or play, M to mute or unmute."
           >
             <source src="/demo.mp4" type="video/mp4" />
             <a href="/demo.mp4">Download the walkthrough video</a>
           </video>
-          <div class="demo-controls" role="group" aria-label="Video controls">
-            <button class="demo-toggle" id="demo-toggle" type="button" aria-label="Play video preview">
-              Play preview
-            </button>
-            <button
-              class="demo-toggle"
-              id="demo-sound"
-              type="button"
-              aria-label="Turn video sound on"
-              aria-pressed="false"
-            >
-              Sound off
-            </button>
-          </div>
         </div>
         <div class="demo-copy">
           <h2 id="demo-title">What you can do</h2>
