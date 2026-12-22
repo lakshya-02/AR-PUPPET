@@ -4,6 +4,8 @@ A browser-based AR marionette studio. Move a 3D puppet with your hand, animate i
 
 [Open Puppet Studio](https://ar-puppet.vercel.app/) · [Launch the studio](https://ar-puppet.vercel.app/studio.html) · [Watch the concept demo](https://ar-puppet.vercel.app/#demo)
 
+![Puppet Studio landing page](docs/screens/landing-dark.jpg)
+
 ## Concept demo
 
 https://github.com/user-attachments/assets/6a012635-ab1e-42f8-832c-1473c5eac648
