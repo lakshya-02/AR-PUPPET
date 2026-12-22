@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/theme.js"></script>
+    <link rel="icon" href="/puppet.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/src/base.css" />
+    <meta
+      name="description"
+      content="Rehearse with interactive 3D puppets or start local hand tracking."
+    />
+    <title>Puppet Studio</title>
+  </head>
+  <body>
+    <header>
+      <h1><a class="brand" href="/">Puppet Studio</a></h1>
+      <nav id="modes" aria-label="Performance mode">
+        <button aria-pressed="true">Solo</button><button aria-pressed="false">Duo</button
+        ><button aria-pressed="false">Theatre</button><button aria-pressed="false">Music</button>
+      </nav>
+      <label class="theme"
+        ><svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></svg
+        ><select aria-label="Color theme" id="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label
+      ><button id="help" commandfor="instructions" command="show-modal" aria-label="How to use">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9 9a3 3 0 1 1 4.4 2.65Q12 12.3 12 14M12 17h.01" /></svg
+        ><span>How to use</span>
+      </button>
+      <button class="primary" id="camera" aria-describedby="intro">
+        <svg viewBox="0 0 24 24">
+          <rect x="2" y="5" width="14" height="14" rx="2" />
+          <path d="m16 10 6-4v12l-6-4z" /></svg
+        ><span>Start camera</span>
+      </button>
+    </header>
+    <main>
+      <section id="stage" aria-label="Puppet stage">
+        <video autoplay muted playsinline></video>
+        <div id="drapes" hidden></div>
+        <div id="boards" hidden></div>
+        <div id="shadow"></div>
+        <div id="overlay">
+          <canvas aria-label="3D marionette"></canvas>
+          <svg id="threads" aria-hidden="true"></svg>
+          <div id="markers"></div>
+        </div>
+        <div id="status" role="status">Camera off</div>
+        <button id="expand" title="Expand stage" aria-label="Expand stage">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4m0 8v4a1 1 0 0 1-1 1h-4m-8 0H4a1 1 0 0 1-1-1v-4"
+            />
+          </svg>
+        </button>
+        <div id="hint">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M8 13V4a1.65 1.65 0 0 1 3.3 0v7-2a1.65 1.65 0 0 1 3.3 0v2-1a1.65 1.65 0 0 1 3.3 0v2a1.65 1.65 0 0 1 3.3 0v3c0 4-2 7-6 7h-2c-3 0-4-1-6-3l-4-5a1.8 1.8 0 0 1 2.5-2.5L8 14z"
+              fill="none"
+            /></svg
+          >Drag a dot or use the arrow keys
+        </div>
+        <output id="note" hidden aria-live="polite"></output>
+        <pre id="metrics" hidden></pre>
+        <div id="notice" role="alert" hidden></div>
+      </section>
+      <aside aria-label="Performance controls">
+        <div class="heading">
+          <h2>Performance</h2>
+          <button id="reset" aria-label="Reset controls" title="Reset controls">
+            <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
+          </button>
+        </div>
+        <p id="intro">
+          Start camera uses local video only. Show an open palm and hold still to calibrate.
+          <a href="/#privacy">Privacy</a>
+        </p>
+        <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
+        <label class="field">Character<select id="character"></select></label>
+        <label id="partnerRow" class="toggle" hidden
+          >Second performer<input type="checkbox" id="partner" role="switch"
+        /></label>
+        <section id="guitar" hidden>
+          <label class="field"
+            >Chord<select id="chord">
+              <option>C</option>
+              <option>G</option>
+              <option>Am</option>
+              <option>F</option>
+            </select></label
+          >
+          <label class="toggle"
+            >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
+          /></label>
+          <label class="slider"
+            >Strum gain<input type="range" id="strumGain" min="50" max="180" value="100" /><output
+              for="strumGain"
+            ></output
+          ></label>
+          <div id="play">
+            <button>Strum</button><button>Low</button><button>Mid</button><button>High</button>
+          </div>
+          <small
+            >Flick index down to strum. Curl middle, ring or pinky to pick a note. Pinch thumb and index
+            to change chords.</small
+          >
+        </section>
+        <details id="sound">
+          <summary>Audio</summary>
+          <label class="slider"
+            >Volume<input type="range" id="volume" min="0" max="100" value="65" /><output
+              for="volume"
+            ></output
+          ></label>
+          <label class="toggle">Mute<input type="checkbox" id="mute" role="switch" /></label>
+          <label class="toggle"
+            >Folk accompaniment<input type="checkbox" id="backing" role="switch"
+          /></label>
+        </details>
+        <label class="field"
+          >Movement<select id="assist">
+            <option>Manual</option>
+            <option>Dance</option>
+            <option>Walk</option>
+          </select></label
+        >
+        <details id="actions">
+          <summary>Story gestures</summary>
+          <div id="cues">
+            <button>Wave</button><button>Bow</button><button>Jump</button><button>Nod</button>
+          </div>
+          <button id="sync">Dance together</button>
+          <label class="toggle"
+            >Recognize gestures<input id="recognize" type="checkbox" role="switch"
+          /></label>
+          <small
+            >Fold the pinky to jump, ring and pinky to wave, index and middle to nod, or four fingers to
+            bow.</small
+          >
+        </details>
+        <details id="theatre">
+          <summary>Folk stage</summary>
+          <label class="toggle">Curtains<input type="checkbox" id="curtains" role="switch" /></label>
+          <label class="toggle">Miniature stage<input type="checkbox" id="floor" role="switch" /></label>
+          <label class="toggle">Warm lighting<input type="checkbox" id="warm" role="switch" /></label>
+        </details>
+        <label class="field">Physics<select id="preset"></select></label>
+        <label class="field"
+          >Camera<select id="facing">
+            <option value="user">Front</option>
+            <option value="environment">Rear</option>
+          </select></label
+        ><label class="field"
+          >Quality<select id="quality">
+            <option>Auto</option>
+            <option>Performance</option>
+            <option>High Quality</option>
+          </select></label
+        >
+        <details id="physics"><summary>Advanced physics</summary></details>
+        <label class="toggle">
+          <svg viewBox="0 0 24 24"><path d="M12 3v18M2 5l7 7-7 7zm20 0-7 7 7 7z" /></svg>Mirror camera
+          <input id="mirror" type="checkbox" role="switch" checked />
+        </label>
+        <label class="toggle">
+          <svg viewBox="0 0 24 24">
+            <circle cx="5" cy="15" r="3" />
+            <circle cx="13" cy="5" r="3" />
+            <circle cx="19" cy="19" r="3" />
+            <path d="m7 12 4-5m-3 9 8 2" /></svg
+          >Show strings
+          <input id="strings" type="checkbox" role="switch" checked />
+        </label>
+        <label class="toggle"
+          ><svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="4" /></svg
+          >Show markers<input id="showMarkers" type="checkbox" role="switch" checked
+        /></label>
+        <label class="slider"
+          >Sensitivity<input
+            type="range"
+            id="sensitivity"
+            min="0.4"
+            max="2"
+            step="0.1"
+            value="1.2" /><output for="sensitivity"></output
+        ></label>
+        <label class="slider"
+          >Smoothing<input type="range" id="smoothing" min="0" max="100" value="35" /><output
+            for="smoothing"
+          ></output
+        ></label>
+        <button id="calibrate" disabled>Calibrate pose</button>
+        <details id="mapping"><summary>Finger mapping</summary></details>
+        <details>
+          <summary>Import character</summary>
+          <small
+            >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or JPEG
+            textures. <a href="/#rig" target="_blank" rel="noopener">Rig guide</a></small
+          ><input aria-label="Character model" type="file" id="model" accept=".glb,.gltf" />
+        </details>
+        <label class="toggle">Debug overlay<input type="checkbox" id="debug" role="switch" /></label>
+      </aside>
+    </main>
+    <dialog id="instructions" aria-labelledby="guide">
+      <h2 id="guide">How to use</h2>
+      <p>
+        Drag a colored dot or focus it and use the arrow keys. Reset controls to return to the starting
+        pose.
+      </p>
+      <ol>
+        <li>
+          Start the camera. Hold your palm open with wrist and fingertips visible. Solo accepts either
+          hand. Duo assigns your left hand to A and right to B. Pick A or B to edit their settings.
+        </li>
+        <li>
+          Keep still until tracking starts. To change your neutral pose, open your hand and press
+          Calibrate pose.
+        </li>
+        <li>
+          Wiggle or curl one finger at a time. Turn your palm to tilt the puppet. Increase sensitivity
+          for bigger moves or smoothing for less jitter.
+        </li>
+        <li>
+          Choose a body part to swap two strings. Left and right refer to the preview. The puppet flips
+          with the hand and the camera.
+        </li>
+      </ol>
+      <p>
+        In Theatre, try Wave for a greeting, or Dance together. Enable gesture recognition under Story
+        gestures to cue actions with your fingers.
+      </p>
+      <p>
+        Music equips A with a guitar. Flick the index down, then straighten to rearm. Add a second
+        performer for a dance partner. Adjust sound under Audio.
+      </p>
+      <p>Stop camera ends tracking and sound and returns to the preview.</p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

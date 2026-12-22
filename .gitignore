@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.playwright-cli/
+output/
+.env*
+.vercel/
+*.log
+*.pem
+*.key
+.DS_Store

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/theme.js"></script>
+    <link rel="icon" href="/puppet.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/src/base.css" />
+    <title>Puppet Studio — Hand-controlled AR theatre</title>
+    <meta
+      name="description"
+      content="Turn your hands into a puppet theatre. Move six characters, perform a duet or play acoustic guitar in your browser."
+    />
+    <meta property="og:title" content="Puppet Studio · Your hands. Your characters. Your stage." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/social.jpg" />
+    <meta
+      property="og:description"
+      content="Pull the strings with your fingertips. Rehearse, dance and play guitar in your browser."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="/src/home.css" />
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="/">Puppet Studio</a><a href="#guide">How it works</a
+        ><a href="https://github.com/lakshya-02/AR-Puppet">GitHub ↗</a
+        ><label class="theme"
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></svg
+          ><select aria-label="Color theme" id="theme">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select></label
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="poster" aria-label="Introduction">
+        <div class="copy">
+          <h1>Your hands.<br />Your characters.<br /><em>Your stage.</em></h1>
+          <p>
+            Pull the strings with your fingertips. Bring a 3D marionette to life with your camera, or
+            drag the dots to rehearse.
+          </p>
+          <a class="primary" id="launch" href="/studio.html"
+            >Launch Studio <svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></svg
+          ></a>
+        </div>
+        <figure>
+          <div class="bill">
+            <span aria-hidden="true"></span
+            ><img
+              id="portrait"
+              width="870"
+              height="1030"
+              src="/cast-0.png"
+              alt="Street Star in sunglasses, suspended from five fingertip controls"
+              fetchpriority="high"
+            />
+          </div>
+          <figcaption>
+            <button aria-label="Previous character">←</button
+            ><span aria-live="polite"
+              ><b id="actor">Street Star</b><small id="counter">01 / 06</small></span
+            ><button aria-label="Next character">→</button>
+          </figcaption>
+        </figure>
+      </section>
+      <section id="guide">
+        <h2>How it works</h2>
+        <div>
+          <h3>Take the strings</h3>
+          <p>
+            Show an open palm, wrist in view. Your middle finger moves the head, thumb and pinky move the
+            hands, and index and ring fingers move the feet.
+          </p>
+        </div>
+        <div>
+          <h3>Share the stage</h3>
+          <p>
+            Choose Duo for a puppet on each hand. In Theatre, raise the curtain on a Kathputli dance or
+            cue a wave and a bow.
+          </p>
+        </div>
+        <div>
+          <h3>Play the guitar</h3>
+          <p>
+            In Music, flick your index finger to strum, curl a finger to pick a note or pinch to change
+            chords. Sound is synthesized on your device.
+          </p>
+        </div>
+      </section>
+      <section id="privacy">
+        <h2>Before you start</h2>
+        <div>
+          <h3>What you need</h3>
+          <p>
+            Use a recent browser with WebGL 2 and WebAssembly. For live tracking, use HTTPS, allow camera
+            access and face a light. You can rehearse with a mouse, touch or arrow keys without a camera.
+          </p>
+        </div>
+        <div>
+          <h3>Camera privacy</h3>
+          <p>
+            Only Start camera asks for access. Frames and hand positions stay on your device and are
+            never saved. Stop camera or leave the studio to release it. We never request a microphone.
+          </p>
+          <p>
+            Only your theme choice is saved in this browser. The host receives page and asset requests,
+            including your IP address.
+          </p>
+          <p>
+            Google’s <a href="/licenses/mediapipe-notice.txt"><u>MediaPipe notice</u></a> describes usage
+            metrics. This site blocks connections to external metrics services and adds no advertising or
+            analytics.
+          </p>
+        </div>
+      </section>
+      <details id="rig">
+        <summary>How do I import my own puppet?</summary>
+        <p>
+          In Studio, open Import character. Use a trusted, self-contained GLB or glTF 2.0 file up to 12
+          MiB with 14 rigid leaf meshes. Name two Head and Torso. Prefix each UpperArm, Forearm, Hand,
+          Thigh, Shin and Foot with Left or Right.
+        </p>
+        <p>
+          Use Y up, face +Z, center each part at its origin and align long bones with +Y. Aim for 0.94
+          units per arm bone, 0.97 per leg bone, a 1.5 unit torso and 2 unit head. Bake transforms. Use
+          one triangle primitive per part, at most 150,000 vertices and 150,000 triangles in total. Only
+          embedded PNG and JPEG images up to 2048 pixels per side are accepted, with a combined limit of
+          4,194,304 pixels. Omit extensions, animation clips and skins.
+        </p>
+      </details>
+    </main>
+    <footer>
+      <a class="brand" href="/">Puppet Studio</a><a href="/studio.html">Launch Studio ↗</a
+      ><a href="https://github.com/lakshya-02/AR-Puppet">GitHub ↗</a>
+    </footer>
+    <script type="module" src="/src/home.js"></script>
+  </body>
+</html>

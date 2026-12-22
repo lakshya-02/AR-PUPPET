@@ -1,0 +1,9 @@
+output
+.playwright-cli
+.env*
+docs
+.github
+*.md
+test
+checks
+dist
