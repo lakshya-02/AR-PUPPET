@@ -1,3 +1,13 @@
+/* Landing-only palette: keep the studio and the dark theme unchanged. */
+:root[data-theme='light'] {
+  --bg: #e8e3dc;
+  --surface: #fff;
+  --raised: #ded8cf;
+  --ink: #17202a;
+  --muted: #424b56;
+  --line: #b6ada1;
+  --edge: #68645e;
+}
 nav,
 main,
 footer {
@@ -47,19 +57,21 @@ em::after {
   bottom: 1%;
   left: 1%;
   height: 12%;
-  background: light-dark(#e3e5e8, var(--wine));
+  background: light-dark(#bfd7ed, var(--wine));
   content: '';
   transform: rotate(-2deg);
 }
 p {
   color: var(--muted);
-  line-height: 1.55;
+  line-height: 1.65;
+  font-weight: 450;
   text-wrap: pretty;
 }
 .copy p {
-  max-width: 25em;
+  max-width: 37ch;
   margin: 24px 8% 30px 0;
-  font-size: clamp(17px, 1.48vw, 22px);
+  font-size: clamp(17px, 1.45vw, 21px);
+  letter-spacing: -0.012em;
 }
 .primary {
   min-height: 58px;
@@ -88,8 +100,8 @@ figure {
   z-index: -1;
   inset: 10% 1% -1% 8%;
   border-radius: 50%;
-  background: light-dark(#f1f3f5, var(--crimson));
-  box-shadow: -14px 12px 0 light-dark(#e2e5e9, var(--wine));
+  background: light-dark(#fff, var(--crimson));
+  box-shadow: -14px 12px 0 light-dark(#c3b9ac, var(--wine));
   content: '';
 }
 .bill span::before,
@@ -99,7 +111,7 @@ figure {
   left: 1%;
   width: 13%;
   aspect-ratio: 1;
-  background: light-dark(#aeb4bd, white);
+  background: light-dark(#93897e, white);
   clip-path: polygon(50% 0, 63% 36%, 100% 50%, 63% 62%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
   content: '';
   transform: rotate(-10deg);
@@ -108,7 +120,7 @@ figure {
   top: 65%;
   left: 91%;
   width: 10%;
-  background: light-dark(#c7cbd1, var(--red));
+  background: light-dark(#a99d90, var(--red));
 }
 .bill img {
   position: absolute;
@@ -161,6 +173,12 @@ main section:not(.poster) {
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   align-items: center;
   gap: clamp(28px, 5vw, 72px);
+}
+:root[data-theme='light'] #demo {
+  padding: clamp(18px, 2.8vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
 }
 .demo-media {
   position: relative;
@@ -229,12 +247,25 @@ main section:not(.poster) {
   max-width: 48ch;
   font-size: 15px;
 }
-.disclosure {
-  border-bottom: 1px solid var(--line);
+main section[aria-label='Privacy information'] {
+  padding: 12px 0 4px;
+}
+:root[data-theme='light'] main section[aria-label='Privacy information'] {
+  border-top: 0;
+}
+:root[data-theme='light'] .disclosure {
+  padding: 0 clamp(12px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+:root[data-theme='light'] #theme,
+:root[data-theme='light'] .disclosure summary > span {
+  border-color: var(--edge);
 }
 .disclosure summary {
   display: flex;
-  min-height: 88px;
+  min-height: 72px;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -267,7 +298,7 @@ main section:not(.poster) {
   content: '\2212';
 }
 .disclosure-content {
-  padding: 0 56px 28px 0;
+  padding: 0 56px 20px 0;
 }
 .disclosure-content p {
   max-width: 78ch;
@@ -281,7 +312,15 @@ main section:not(.poster) {
 }
 footer {
   flex-wrap: wrap;
+  min-height: 64px;
+  padding: 10px 0;
   border-top: 1px solid var(--line);
+}
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 32px;
 }
 footer a {
   font-size: 15px;
@@ -336,6 +375,9 @@ footer a {
   main section:not(.poster) {
     padding: 32px 0;
   }
+  main section[aria-label='Privacy information'] {
+    padding: 10px 0 4px;
+  }
   #demo h2 {
     margin-bottom: 14px;
   }
@@ -354,13 +396,26 @@ footer a {
     margin-top: 22px;
   }
   .disclosure summary {
-    min-height: 72px;
+    min-height: 64px;
   }
   .disclosure summary h2 {
     font-size: 28px;
   }
   .disclosure-content {
-    padding: 0 0 24px;
+    padding: 0 0 18px;
+  }
+  footer {
+    min-height: 0;
+    align-items: flex-start;
+    gap: 8px;
+    flex-direction: column;
+    padding: 12px 0;
+  }
+  .footer-links {
+    gap: 12px;
+  }
+  .footer-links a {
+    font-size: 13px;
   }
   footer .brand::before {
     display: none;

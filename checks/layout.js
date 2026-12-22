@@ -44,8 +44,45 @@ async function check(type) {
     }
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
+    const lightPalette = await p.evaluate(() => ({
+      page: getComputedStyle(document.documentElement).backgroundColor,
+      surface: getComputedStyle(document.querySelector('#demo')).backgroundColor,
+      text: getComputedStyle(document.querySelector('.copy p')).color,
+      heading: getComputedStyle(document.querySelector('h1')).fontFamily,
+    }))
+    assert.notEqual(
+      lightPalette.page,
+      lightPalette.surface,
+      'light background and walkthrough surface must differ',
+    )
+    function luminance(color) {
+      const channels = color
+        .match(/\d+(?:\.\d+)?/g)
+        .slice(0, 3)
+        .map(Number)
+      const linear = channels.map((n) => {
+        const x = n / 255
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+      })
+      return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+    }
+    const contrast = (a, b) => {
+      const x = luminance(a),
+        y = luminance(b)
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+    assert.ok(contrast(lightPalette.text, lightPalette.page) >= 4.5)
+    assert.ok(contrast(lightPalette.text, lightPalette.surface) >= 4.5)
+    const compactPrivacy = async () => {
+      const details = await $('#privacy').boundingBox()
+      const footer = await $('footer').boundingBox()
+      assert.ok(footer.y - (details.y + details.height) <= 8, 'privacy footer gap exceeds 8px')
+    }
+    await compactPrivacy()
+    const footerLinks = await $('.footer-links a').allTextContents()
+    assert.deepEqual(footerLinks, ['Launch Studio ↗', 'Contact me ↗', 'GitHub ↗'])
     assert.equal(await $('video').count(), 1)
-    assert.equal(await $('footer a[href="http://lakshya02.in"]').innerText(), 'Contact me')
+    assert.equal(await $('footer a[href="http://lakshya02.in"]').innerText(), 'Contact me ↗')
     assert.equal(await $('video').getAttribute('controls'), null)
     assert.equal(await $('video').getAttribute('muted'), null)
     assert.equal(await $('video').getAttribute('loop'), null)
@@ -122,8 +159,15 @@ async function check(type) {
     await $('#privacy summary').click()
     await $('#theme').click()
     await inspect('landing-dark')
+    const darkPalette = await p.evaluate(() => ({
+      page: getComputedStyle(document.documentElement).backgroundColor,
+      heading: getComputedStyle(document.querySelector('h1')).fontFamily,
+    }))
+    assert.equal(darkPalette.page, 'rgb(0, 0, 0)', 'dark background must remain black')
+    assert.equal(darkPalette.heading, lightPalette.heading)
     await p.setViewportSize({ width: 390, height: 844 })
     await inspect('landing-mobile', false)
+    await compactPrivacy()
     const mobileCopyBox = await $('.copy').boundingBox()
     const mobileFigureBox = await $('figure').boundingBox()
     const mobileDemoBox = await $('#demo').boundingBox()
