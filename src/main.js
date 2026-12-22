@@ -17,7 +17,7 @@ import { Quality } from './quality.js'
 const quality = new Quality()
 import { AudioEngine, Guitar } from './music.js'
 import { createPuppet } from './puppet.js'
-import { fingers, parts, colors, remap, project, controls, clamp } from './tracking.js'
+import { fingers, parts, colors, remap, project, hangFrame, controls, clamp } from './tracking.js'
 
 import { characters, perform, recognize, cue } from './performance.js'
 import { Springs, settings, presets, ranges } from './physics.js'
@@ -287,8 +287,8 @@ function prepare(p, w, h, now) {
     }
     if (!p.frame) p.visibleSince = now
     p.alpha *= clamp((now - p.visibleSince + 10) / 120, 0, 1)
-    p.frame = project(hand.pose, video.videoWidth, video.videoHeight, w, h, mirror.checked)
-    p.frame.scale /= 4.25
+    const projected = project(hand.pose, video.videoWidth, video.videoHeight, w, h, mirror.checked)
+    p.frame = hangFrame(projected, w, h)
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
     schedule()
   } else {

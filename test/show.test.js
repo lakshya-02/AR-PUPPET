@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene } from 'three'
 import { buildActor } from '../src/puppet.js'
+import { hangFrame } from '../src/tracking.js'
 import { characters, cue, perform, recognize } from '../src/performance.js'
 const neutral = Array.from({ length: 5 }, () => ({ x: 0, y: 1 }))
 const player = () => ({
@@ -65,4 +66,34 @@ test('guitar wrists respond to thumb and pinky axes while remaining near the ins
   assert.ok(pinky[1].distanceTo(thumb[1]) > 0.05)
   assert.ok(pinky[1].distanceTo(thumb[1]) < 0.3)
   actor.dispose()
+})
+
+test('built character rigs hang their real string attachments below fingertips', () => {
+  const scene = new Scene()
+  for (const name in characters) {
+    const actor = buildActor(scene, name)
+    for (const side of [-1, 1]) {
+      const projected = {
+        x: 360,
+        y: 430,
+        scale: 125,
+        angle: Math.PI * 0.85,
+        side,
+        markers: Array.from({ length: 5 }, (_, i) => ({
+          x: 290 + i * 35,
+          y: 390 - Math.abs(i - 2) * 12,
+        })),
+      }
+      const p = player()
+      p.frame = hangFrame(projected, 720, 600)
+      p.preview = false
+      p.guitar = { chord: 'G' }
+      const ends = actor.update(p)
+      assert.ok(
+        ends.every((end, i) => end.y < projected.markers[i].y),
+        name + ' must hang below every string anchor',
+      )
+    }
+    actor.dispose()
+  }
 })

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { controls, measure, project, remap, Tracker } from '../src/tracking.js'
+import { controls, hangFrame, measure, project, remap, Tracker } from '../src/tracking.js'
 import { poseRig, solve } from '../src/rig.js'
 import { Hand, assign, observations } from '../src/hands.js'
 
@@ -181,4 +181,74 @@ test('outward arm controls retain travel near extension without stretching bones
     near(limb.start.distanceTo(limb.joint), 0.94)
     near(limb.joint.distanceTo(limb.end), 0.94)
   }
+})
+
+test('live marionette hangs below both hands while projected fingertips remain exact', () => {
+  for (const [w, h] of [
+    [360, 700],
+    [960, 450],
+  ])
+    for (const mirror of [false, true])
+      for (const flip of [-1, 1])
+        for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          const projected = project(read(hand(35, angle, 1, flip)), 640, 480, w, h, mirror)
+          const frame = hangFrame(projected, w, h)
+          assert.deepEqual(frame.markers, projected.markers)
+          assert.equal(frame.side, projected.side)
+          assert.ok(Math.abs(frame.angle) <= 0.35)
+          const lowest = Math.min(projected.y, ...projected.markers.map((p) => p.y))
+          assert.ok(frame.y + 3.5 * frame.scale < lowest)
+          assert.ok(frame.scale > 0 && frame.scale <= projected.scale / 4.25)
+        }
+})
+
+test('hanging root follows hand travel continuously and fits available space without flipping above the hand', () => {
+  const center = {
+    x: 400,
+    y: 330,
+    scale: 130,
+    angle: 0.2,
+    side: 1,
+    markers: mapping.map((i) => ({ x: 350 + i * 25, y: 340 + i * 2 })),
+  }
+  const shift = (dx, dy) => ({
+    ...center,
+    x: center.x + dx,
+    y: center.y + dy,
+    markers: center.markers.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+  })
+  const rest = hangFrame(center, 800, 600)
+  const moved = hangFrame(shift(45, 25), 800, 600)
+  near(moved.x - rest.x, 45)
+  near(moved.y - rest.y, 25)
+  assert.ok(rest.y - 3.3 * rest.scale >= 0)
+  let previous
+  for (let y = 330; y >= -10; y--) {
+    const source = shift(-355, y - center.y)
+    const frame = hangFrame(source, 800, 600)
+    assert.deepEqual(frame.markers, source.markers)
+    assert.ok(Number.isFinite(frame.x) && Number.isFinite(frame.y) && frame.scale > 0)
+    assert.ok(frame.y < Math.min(source.y, ...source.markers.map((p) => p.y)))
+    if (previous)
+      assert.ok(Math.abs(previous.y - frame.y) < 2 && Math.abs(previous.scale - frame.scale) < 1)
+    previous = frame
+  }
+  assert.ok(previous.scale < rest.scale)
+})
+
+test('curling a fingertip inside the palm envelope does not move the suspended body', () => {
+  const hand = {
+    x: 400,
+    y: 400,
+    scale: 100,
+    angle: Math.PI,
+    side: 1,
+    markers: mapping.map((i) => ({ x: 340 + i * 30, y: 285 + i * 3 })),
+  }
+  const before = hangFrame(hand, 800, 600)
+  const curled = { ...hand, markers: hand.markers.map((p, i) => (i === 0 ? { ...p, y: p.y + 36 } : p)) }
+  const after = hangFrame(curled, 800, 600)
+  near(before.y, after.y)
+  near(before.scale, after.scale)
+  assert.notDeepEqual(before.markers, after.markers)
 })

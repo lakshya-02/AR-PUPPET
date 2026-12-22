@@ -61,6 +61,35 @@ export function project(pose, videoWidth, videoHeight, width, height, mirror) {
   return { x, y, scale, angle, side, markers }
 }
 
+// The hand is the control bar, not the body anchor. Keep its projected fingertips
+// untouched and suspend an upright marionette beneath the lowest part of the hand.
+export function hangFrame(hand, width, height) {
+  // Use a palm-derived envelope so curling one finger does not drag the whole doll.
+  // The measured lowest fingertip still wins whenever it extends beyond the envelope.
+  const envelope =
+    0.62 + 0.68 * Math.max(0, -Math.cos(hand.angle)) + 0.3 * Math.abs(Math.sin(hand.angle))
+  const palmBottom = hand.y - hand.scale * envelope
+  const lowest = Math.min(palmBottom, ...hand.markers.map((tip) => tip.y))
+  const gap = clamp(hand.scale * 0.06, 6, 18)
+  const headClearance = 3.8
+  const footClearance = 3.4
+  const normalSize = Math.min(hand.scale / 4.25, width / 6.5, height / 8)
+  // Taper the size as the hand approaches the bottom edge, but do not turn a
+  // hanging doll into a tiny dot or teleport it above its own strings.
+  const fittingSize = (lowest - gap - 8) / (headClearance + footClearance)
+  const scale = clamp(fittingSize, normalSize * 0.55, normalSize)
+  const horizontalClearance = Math.min(width / 2, 2.6 * scale + 8)
+  return {
+    ...hand,
+    x: clamp(hand.x, horizontalClearance, width - horizontalClearance),
+    y: lowest - gap - headClearance * scale,
+    scale,
+    // A suspended doll can sway with palm roll but gravity keeps it upright,
+    // even when the user points their fingertips downward.
+    angle: Math.sin(hand.angle) * 0.35,
+  }
+}
+
 export function controls(local, neutral, mapping, sensitivity) {
   const motion = []
   local.forEach((p, i) => {
