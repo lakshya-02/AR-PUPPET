@@ -34,12 +34,98 @@ function drawCover(context, source, width, height) {
   )
 }
 
+/** @typedef {{curtains: boolean, floor: boolean, warm: boolean, live: boolean, dark: boolean}} TheatreStyle */
+
+/** @param {CanvasRenderingContext2D} context @param {number} width @param {number} height @param {TheatreStyle} style */
+function drawTheatre(context, width, height, style) {
+  if (style.curtains) {
+    const edge = width * 0.1
+    context.save()
+    context.globalAlpha = style.live ? 0.54 : 1
+    // Match the stage's scalloped valance and folded side curtains.
+    for (let i = 0; i < 8; i++) {
+      const center = ((i + 0.5) * width) / 8
+      context.beginPath()
+      context.ellipse(center, 0, width / 16, height * 0.035, 0, 0, Math.PI)
+      context.fillStyle = '#ffc855'
+      context.fill()
+      context.beginPath()
+      context.ellipse(center, 0, (width / 16) * 0.9, height * 0.027, 0, 0, Math.PI)
+      context.fillStyle = '#9f1130'
+      context.fill()
+    }
+    for (const side of [1, -1]) {
+      context.save()
+      if (side === -1) {
+        context.translate(width, 0)
+        context.scale(-1, 1)
+      }
+      const fold = context.createLinearGradient(0, 0, edge, 0)
+      for (const [offset, color] of /** @type {[number, string][]} */ ([
+        [0, '#400000'],
+        [0.13, '#bc0202'],
+        [0.23, '#830000'],
+        [0.36, '#400000'],
+        [0.49, '#bc0202'],
+        [0.59, '#830000'],
+        [0.72, '#400000'],
+        [0.85, '#bc0202'],
+        [1, '#400000'],
+      ]))
+        fold.addColorStop(offset, color)
+      context.fillStyle = fold
+      context.beginPath()
+      context.moveTo(0, 0)
+      context.lineTo(edge, 0)
+      context.lineTo(edge * 0.45, height * 0.32)
+      context.lineTo(edge * 0.19, height * 0.6)
+      context.lineTo(edge * 0.53, height)
+      context.lineTo(0, height)
+      context.closePath()
+      context.fill()
+      context.restore()
+    }
+    context.restore()
+  }
+  if (style.floor) {
+    const top = height * (style.live ? 0.96 : 0.88)
+    context.save()
+    context.globalAlpha = style.live ? 0.68 : 1
+    const boards = context.createLinearGradient(0, top, 0, height)
+    boards.addColorStop(0, '#923e25')
+    boards.addColorStop(0.55, '#e29554')
+    boards.addColorStop(0.56, '#ffc672')
+    boards.addColorStop(0.62, '#d99840')
+    boards.addColorStop(0.63, '#76271b')
+    context.fillStyle = boards
+    context.fillRect(0, top, width, height - top)
+    context.fillStyle = '#50221e55'
+    for (let x = 0; x < width; x += width * 0.08) context.fillRect(x, top, 1, height - top)
+    context.fillStyle = '#ffc45c'
+    context.fillRect(0, top, width, Math.min(4, height - top))
+    context.restore()
+  }
+}
+
 /**
  * @param {CanvasRenderingContext2D} context
- * @param {{width: number, height: number, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: boolean}} sources
+ * @param {{width: number, height: number, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: boolean, theatre?: TheatreStyle}} sources
  */
-export function drawComposite(context, { width, height, video, puppet, mirrored }) {
+export function drawComposite(context, { width, height, video, puppet, mirrored, theatre }) {
   context.fillStyle = background
+  if (theatre?.warm && !theatre.live) {
+    const warm = context.createRadialGradient(
+      width / 2,
+      height * 0.24,
+      0,
+      width / 2,
+      height * 0.24,
+      Math.hypot(width / 2, height * 0.76),
+    )
+    warm.addColorStop(0, theatre.dark ? '#854026' : '#fff2c5')
+    warm.addColorStop(1, theatre.dark ? '#271415' : '#ffce92')
+    context.fillStyle = warm
+  }
   context.fillRect(0, 0, width, height)
   if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
     if (mirrored) {
@@ -50,6 +136,7 @@ export function drawComposite(context, { width, height, video, puppet, mirrored 
     drawCover(context, video, width, height)
     if (mirrored) context.restore()
   }
+  if (theatre) drawTheatre(context, width, height, theatre)
   drawCover(context, puppet, width, height)
 }
 
@@ -58,10 +145,10 @@ function codec() {
 }
 
 /**
- * @param {{stage: HTMLElement, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: () => boolean, audio?: {stream: MediaStream, release: () => void} | null}} options
+ * @param {{stage: HTMLElement, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: () => boolean, theatre?: () => TheatreStyle, audio?: {stream: MediaStream, release: () => void} | null}} options
  * @returns {{mimeType: string, start: () => Promise<Blob>, stop: () => Promise<Blob>, cancel: () => void, capture: (now: number) => void}}
  */
-export function createRecording({ stage, video, puppet, mirrored, audio }) {
+export function createRecording({ stage, video, puppet, mirrored, theatre, audio }) {
   if (
     typeof MediaRecorder !== 'function' ||
     typeof HTMLCanvasElement.prototype.captureStream !== 'function'
@@ -90,6 +177,7 @@ export function createRecording({ stage, video, puppet, mirrored, audio }) {
   const chunks = []
   let lastDraw = -Infinity
   let started = false
+  let ending = false
   let settled = false
   let released = false
   /** @type {(blob: Blob) => void} */
@@ -107,6 +195,14 @@ export function createRecording({ stage, video, puppet, mirrored, audio }) {
     for (const track of stream.getTracks()) track.stop()
     audio?.release()
   }
+  /** @param {Error} error */
+  const fail = (error) => {
+    if (settled) return
+    ending = settled = true
+    if (recorder.state === 'recording') recorder.stop()
+    release()
+    rejectStop(error)
+  }
   recorder.addEventListener('dataavailable', (event) => {
     if (event.data.size) chunks.push(event.data)
   })
@@ -114,10 +210,7 @@ export function createRecording({ stage, video, puppet, mirrored, audio }) {
     'error',
     /** @param {Event & {error?: Error}} event */
     (event) => {
-      release()
-      if (settled) return
-      settled = true
-      rejectStop(event.error || new Error('Video recording failed.'))
+      fail(event.error || new Error('Video recording failed.'))
     },
     { once: true },
   )
@@ -137,22 +230,34 @@ export function createRecording({ stage, video, puppet, mirrored, audio }) {
   )
   /** @param {number} now */
   const draw = (now) => {
-    if (!started || released) return
-    if (recorder.state === 'inactive') {
-      drawComposite(context, { width, height, video, puppet, mirrored: mirrored() })
-      try {
+    if (!started || ending || released) return
+    try {
+      if (recorder.state === 'inactive') {
+        drawComposite(context, {
+          width,
+          height,
+          video,
+          puppet,
+          mirrored: mirrored(),
+          theatre: theatre?.(),
+        })
         recorder.start(1000)
-      } catch (error) {
-        release()
-        settled = true
-        rejectStop(error instanceof Error ? error : new Error('Video recording failed.'))
-        return
+        lastDraw = now
       }
-    }
-    if (recorder.state !== 'recording') return
-    if (now - lastDraw >= frameInterval) {
-      drawComposite(context, { width, height, video, puppet, mirrored: mirrored() })
-      lastDraw = now
+      if (recorder.state !== 'recording') return
+      if (now - lastDraw >= frameInterval) {
+        drawComposite(context, {
+          width,
+          height,
+          video,
+          puppet,
+          mirrored: mirrored(),
+          theatre: theatre?.(),
+        })
+        lastDraw = now
+      }
+    } catch (error) {
+      fail(error instanceof Error ? error : new Error('Video recording failed.'))
     }
   }
 
@@ -167,14 +272,19 @@ export function createRecording({ stage, video, puppet, mirrored, audio }) {
       return stopped
     },
     stop() {
-      if (recorder.state !== 'recording') throw new Error('There is no active recording to stop.')
+      if (!started) throw new Error('There is no active recording to stop.')
+      if (ending || settled) return stopped
+      if (recorder.state !== 'recording') {
+        fail(new Error('Recording stopped before the first frame. Try again.'))
+        return stopped
+      }
+      ending = true
       recorder.stop()
       return stopped
     },
     cancel() {
-      if (recorder.state === 'recording') recorder.stop()
-      settled = true
-      release()
+      if (started) fail(new Error('Recording cancelled.'))
+      else release()
     },
   }
 }

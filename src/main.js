@@ -505,8 +505,10 @@ $('#pose-duration').onchange = () => {
       const next = cloneSequence(state.sequence)
       next.keyframes[state.selectedIndex].durationMs = duration
       const playhead = state.playheadMs
+      const wasPreviewing = state.active
       commitSequence(player, next, state.selectedIndex)
       state.playheadMs = Math.min(playhead, sequenceDuration(state.sequence))
+      state.active = wasPreviewing
     }
     animationStatus('Transition length updated.')
     updateAnimationUI()
@@ -963,8 +965,9 @@ async function stopRecording() {
     if (recording !== active) return
     recording = null
     resetRecordingControls()
+    const nextUrl = URL.createObjectURL(blob)
     if (recordingUrl) URL.revokeObjectURL(recordingUrl)
-    recordingUrl = URL.createObjectURL(blob)
+    recordingUrl = nextUrl
     const link = $('#download-recording')
     link.href = recordingUrl
     link.download =
@@ -982,11 +985,6 @@ $('#clean-preview').onclick = () => {
 }
 $('#record-video').onclick = () => {
   if (recording) return stopRecording()
-  if (recordingUrl) {
-    URL.revokeObjectURL(recordingUrl)
-    recordingUrl = null
-    $('#download-recording').hidden = true
-  }
   let audioRecording
   try {
     audioRecording = audio.recording()
@@ -995,6 +993,13 @@ $('#record-video').onclick = () => {
       video,
       puppet: $('canvas'),
       mirrored: () => mirror.checked,
+      theatre: () => ({
+        curtains: $('#curtains').checked,
+        floor: $('#floor').checked,
+        warm: $('#warm').checked,
+        live: !!session,
+        dark: document.documentElement.dataset.theme === 'dark',
+      }),
       audio: audioRecording,
     })
     cleanBeforeRecording = stage.classList.contains('clean-preview')
@@ -1041,6 +1046,7 @@ cameraSource.onchange = () => {
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
 function disconnect() {
+  if (session && recording) void stopRecording()
   flip.hidden = true
   session?.dispose?.()
   session = null
@@ -1054,6 +1060,7 @@ function stopAudio() {
   $('#backing').checked = false
 }
 function stop(error) {
+  if (recording) void stopRecording()
   stopAudio()
   disconnect()
   $('#debug').checked = false
@@ -1206,6 +1213,7 @@ flip.onclick = () => {
 camera.onclick = () => (session ? stop() : start())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (recording) void stopRecording()
     if (session) stop('Camera stopped while away. Start again when ready.')
     else stopAudio()
   }

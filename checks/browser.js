@@ -115,6 +115,11 @@ try {
   await $('#pose-duration').fill('10000')
   await $('#pose-duration').press('Tab')
   assert.equal(await $('#playhead').getAttribute('max'), '10000')
+  assert.equal(
+    await $('#live-controls').isDisabled(),
+    false,
+    'editing timing keeps authored preview active',
+  )
   const seek = (value) =>
     $('#playhead').evaluate((input, value) => {
       input.value = value
@@ -216,47 +221,120 @@ try {
   await $('#download-recording').click()
   const download = await downloadPromise
   const media = await readFile(await download.path())
-  const recording = await page.evaluate(
-    async ({ content, type }) => {
-      const binary = atob(content)
-      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
-      const player = document.createElement('video')
-      player.muted = true
-      player.src = URL.createObjectURL(new Blob([bytes], { type }))
-      await new Promise((resolve, reject) => {
-        player.onloadedmetadata = resolve
-        player.onerror = () => reject(new Error('The exported recording could not be decoded.'))
-      })
-      await player.play()
-      await new Promise((resolve) => player.requestVideoFrameCallback(resolve))
-      const canvas = document.createElement('canvas')
-      canvas.width = player.videoWidth
-      canvas.height = player.videoHeight
-      const context = canvas.getContext('2d')
-      context.drawImage(player, 0, 0)
-      const pixel = context.getImageData(60, 60, 1, 1).data
-      const image = context.getImageData(0, 0, canvas.width, canvas.height).data
-      let visiblePuppet = 0
-      for (let i = 0; i < image.length; i += 4)
-        if (Math.abs(image[i] - 34) + Math.abs(image[i + 1] - 36) + Math.abs(image[i + 2] - 45) > 40)
-          visiblePuppet++
-      player.pause()
-      URL.revokeObjectURL(player.src)
-      return {
-        width: player.videoWidth,
-        height: player.videoHeight,
-        pixel: [...pixel],
-        visiblePuppet,
-      }
-    },
-    {
-      content: media.toString('base64'),
-      type: download.suggestedFilename().endsWith('.mp4') ? 'video/mp4' : 'video/webm',
-    },
-  )
+  const decodeRecording = (media, filename) =>
+    page.evaluate(
+      async ({ content, type }) => {
+        const binary = atob(content)
+        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+        const player = document.createElement('video')
+        player.muted = true
+        player.src = URL.createObjectURL(new Blob([bytes], { type }))
+        await new Promise((resolve, reject) => {
+          player.onloadedmetadata = resolve
+          player.onerror = () => reject(new Error('The exported recording could not be decoded.'))
+        })
+        await player.play()
+        await new Promise((resolve) => player.requestVideoFrameCallback(resolve))
+        const canvas = document.createElement('canvas')
+        canvas.width = player.videoWidth
+        canvas.height = player.videoHeight
+        const context = canvas.getContext('2d')
+        context.drawImage(player, 0, 0)
+        const pixel = context.getImageData(60, 60, 1, 1).data
+        const curtain = context.getImageData(
+          Math.round(canvas.width * 0.02),
+          Math.round(canvas.height * 0.25),
+          1,
+          1,
+        ).data
+        const floor = context.getImageData(
+          Math.round(canvas.width * 0.5),
+          Math.round(canvas.height * 0.9),
+          1,
+          1,
+        ).data
+        const image = context.getImageData(0, 0, canvas.width, canvas.height).data
+        let visiblePuppet = 0
+        for (let i = 0; i < image.length; i += 4)
+          if (Math.abs(image[i] - 34) + Math.abs(image[i + 1] - 36) + Math.abs(image[i + 2] - 45) > 40)
+            visiblePuppet++
+        player.pause()
+        URL.revokeObjectURL(player.src)
+        return {
+          width: player.videoWidth,
+          height: player.videoHeight,
+          pixel: [...pixel],
+          curtain: [...curtain],
+          floor: [...floor],
+          visiblePuppet,
+        }
+      },
+      {
+        content: media.toString('base64'),
+        type: filename.endsWith('.mp4') ? 'video/mp4' : 'video/webm',
+      },
+    )
+  const recording = await decodeRecording(media, download.suggestedFilename())
   assert.ok(recording.width > 0 && recording.height > 0)
   assert.ok(recording.visiblePuppet > 100, 'The exported video did not contain the rendered puppet.')
   assert.ok(recording.pixel[1] < 100, 'The exported video included the bright editor thread.')
+  // Starting and stopping before a render must release capture and preserve the previous take.
+  const savedTake = await $('#download-recording').getAttribute('href')
+  await page.evaluate(() => {
+    const capture = HTMLCanvasElement.prototype.captureStream
+    HTMLCanvasElement.prototype.captureStream = function (...args) {
+      const stream = capture.apply(this, args)
+      window.lastRecordingTracks = stream.getTracks()
+      return stream
+    }
+    document.querySelector('#record-video').click()
+    document.querySelector('#record-video').click()
+  })
+  await page.getByText(/Recording stopped before the first frame/).waitFor()
+  assert.ok(
+    await page.evaluate(() => window.lastRecordingTracks.every((track) => track.readyState === 'ended')),
+  )
+  assert.equal(await $('#download-recording').getAttribute('href'), savedTake)
+  assert.ok(await $('#download-recording').isVisible())
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
+  // Clean Theatre keeps scenery; leaving the tab finalizes the recording instead of leaving it active.
+  await mode('Theatre')
+  await $('#record-video').click()
+  await page.waitForTimeout(1100)
+  assert.ok(await $('#drapes').isVisible())
+  assert.ok(await $('#boards').isVisible())
+  assert.ok(await $('#threads').isHidden())
+  assert.equal(await $('#download-recording').getAttribute('href'), savedTake)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+  })
+  await page.waitForFunction(
+    (previous) => document.querySelector('#download-recording').getAttribute('href') !== previous,
+    savedTake,
+  )
+  assert.equal(await $('#record-video').innerText(), 'Record video')
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
+  assert.ok(
+    await page.evaluate(() => window.lastRecordingTracks.every((track) => track.readyState === 'ended')),
+  )
+  const theatreDownloadPromise = page.waitForEvent('download')
+  await $('#download-recording').click()
+  const theatreDownload = await theatreDownloadPromise
+  const theatre = await decodeRecording(
+    await readFile(await theatreDownload.path()),
+    theatreDownload.suggestedFilename(),
+  )
+  assert.ok(
+    theatre.curtain[0] > theatre.curtain[1] + 20,
+    'Theatre recording should include red side curtains',
+  )
+  assert.ok(
+    theatre.floor[0] > theatre.floor[2] + 55,
+    'Theatre recording should include the warm wooden stage',
+  )
+  await mode('Solo')
   await page.context().grantPermissions([])
   await $('#camera').click()
   await page.getByText(/Camera permission denied/).waitFor()
@@ -301,7 +379,15 @@ try {
   const track = await page.evaluateHandle(() => document.querySelector('video').srcObject.getTracks()[0])
   await mode('Music')
   await $('#play button').nth(1).click()
+  const beforeCameraTake = await $('#download-recording').getAttribute('href')
+  await $('#record-video').click()
+  await page.waitForTimeout(1100)
   await $('#camera').click()
+  await page.waitForFunction(
+    (previous) => document.querySelector('#download-recording').getAttribute('href') !== previous,
+    beforeCameraTake,
+  )
+  assert.equal(await $('#record-video').innerText(), 'Record video')
   assert.equal(await track.evaluate((t) => t.readyState), 'ended')
   assert.equal(await page.evaluate(() => window.audio.state), 'closed')
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null)

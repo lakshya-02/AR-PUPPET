@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { drawComposite } from '../src/recording.js'
+import { createRecording, drawComposite } from '../src/recording.js'
 
 test('compositor draws camera and puppet only, mirroring only the camera', () => {
   const calls = []
@@ -74,4 +74,100 @@ test('compositor leaves a clean stage background when camera frames are unavaila
     ['fillRect', 0, 0, 320, 180],
     ['drawImage', 'puppet'],
   ])
+})
+
+function recordingFixture(t) {
+  const context = { fillRect() {}, drawImage() {} }
+  let stops = 0,
+    released = 0,
+    starts = 0,
+    recorder
+  const stream = {
+    getTracks: () => [{ stop: () => stops++ }],
+    addTrack() {},
+  }
+  class Canvas {
+    captureStream() {
+      return stream
+    }
+    getContext() {
+      return context
+    }
+  }
+  class Recorder extends EventTarget {
+    static isTypeSupported() {
+      return true
+    }
+    state = 'inactive'
+    mimeType = 'video/webm'
+    constructor() {
+      super()
+      recorder = this
+    }
+    start() {
+      this.state = 'recording'
+      starts++
+    }
+    stop() {
+      this.state = 'inactive'
+    }
+    complete() {
+      this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['take']) }))
+      this.dispatchEvent(new Event('stop'))
+    }
+  }
+  const globals = {
+    MediaRecorder: Recorder,
+    HTMLCanvasElement: Canvas,
+    document: { createElement: () => new Canvas() },
+  }
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+    t.after(() =>
+      original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name],
+    )
+  }
+  const recording = createRecording({
+    stage: { clientWidth: 320, clientHeight: 180 },
+    video: { readyState: 0, videoWidth: 0, videoHeight: 0 },
+    puppet: { width: 320, height: 180 },
+    mirrored: () => false,
+    audio: { stream: { getAudioTracks: () => [] }, release: () => released++ },
+  })
+  return { recording, finish: () => recorder.complete(), counts: () => ({ starts, stops, released }) }
+}
+
+test('stopping before the first rendered frame settles and releases recording resources', async (t) => {
+  const { recording, counts } = recordingFixture(t)
+  const started = recording.start()
+  const rejected = assert.rejects(started, /before the first frame/)
+  await assert.rejects(recording.stop(), /before the first frame/)
+  await rejected
+  recording.capture(120)
+  assert.deepEqual(counts(), { starts: 0, stops: 1, released: 1 })
+})
+
+test('stopping prevents a late render from restarting the recorder', async (t) => {
+  const { recording, finish, counts } = recordingFixture(t)
+  const started = recording.start()
+  recording.capture(100)
+  const stopped = recording.stop()
+  recording.capture(140)
+  finish()
+  assert.equal(await (await stopped).text(), 'take')
+  assert.equal(await started, await stopped)
+  assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
+})
+
+test('cancel settles an active recording and releases resources exactly once', async (t) => {
+  const { recording, finish, counts } = recordingFixture(t)
+  const started = recording.start()
+  recording.capture(100)
+  const rejected = assert.rejects(started, /cancelled/)
+  recording.cancel()
+  recording.cancel()
+  finish()
+  await rejected
+  assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
 })

@@ -285,9 +285,7 @@ button:disabled:not(.dot) {
 #stage.clean-preview #note,
 #stage.clean-preview #metrics,
 #stage.clean-preview #notice,
-#stage.clean-preview #shadow,
-#stage.clean-preview #drapes,
-#stage.clean-preview #boards {
+#stage.clean-preview #shadow {
   visibility: hidden;
 }
 #stage.expanded {
