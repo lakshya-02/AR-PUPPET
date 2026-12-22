@@ -27,17 +27,21 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. On anot
 
 ## Repository map
 
-| Path | What it contains |
-| --- | --- |
-| `index.html`, `studio.html` | Landing page and interactive studio |
-| `src/` | Tracking, physics, 3D rendering, animation and recording |
-| `public/` | Demo media, character artwork, model and notices |
-| `test/`, `checks/` | Automated tests and browser checks |
-| `docs/` | User guide, architecture, deployment and screenshots |
+| Path                        | What it contains                                         |
+| --------------------------- | -------------------------------------------------------- |
+| `index.html`, `studio.html` | Landing page and interactive studio                      |
+| `src/`                      | Tracking, physics, 3D rendering, animation and recording |
+| `public/`                   | Demo media, character artwork, model and notices         |
+| `test/`, `checks/`          | Automated tests and browser checks                       |
+| `docs/`                     | User guide, architecture, deployment and screenshots     |
 
 ## Documentation
 
 [User guide](docs/USER_GUIDE.md) · [Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Security and privacy](SECURITY.md) · [Deployment](docs/DEPLOYMENT.md)
+
+## License
+
+Puppet Studio’s original source code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use requires separate permission. The license does not cover the generated demo, model weights, trademarks or third-party assets. See [credits and third-party notices](docs/USER_GUIDE.md#rights-and-assets).
 
 ## Contact
 

@@ -119,7 +119,7 @@ The build is two static pages. Serve dist at the HTTPS root with the headers in 
 
 ## Rights and assets
 
-The project owner has not selected a public source license. All rights in original code and artwork remain with their respective owners. No license is granted here for redistribution of the project. The character geometry, clothing, guitar synthesis, mark and stage visuals are original to this app. The landing artwork and social preview were captured from it. No reference video frames or audio are bundled.
+Puppet Studio’s original source code is available under the [PolyForm Noncommercial License 1.0.0](../LICENSE). Commercial use requires separate permission. This license applies only to the original source code. It does not cover the generated demo video, model weights, trademarks, third-party assets or other non-code media. The existing third-party notices remain in effect. The character geometry, clothing, guitar synthesis, mark and stage visuals are original to this app. The landing artwork and social preview were captured from it.
 
 Third-party terms are preserved for [Three.js, MIT](../public/licenses/three.txt), [Inter, OFL](../public/licenses/inter.txt), [MediaPipe Tasks, Apache 2.0](../public/licenses/mediapipe.txt) and [its notices](../public/licenses/mediapipe-notice.txt). The Google hand landmark bundle linked above has SHA-256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`. The [MediaPipe issue assignee confirmed redistribution of task bundles and model weights](https://github.com/google-ai-edge/mediapipe/issues/6438#issuecomment-7835560890). The original bundle is unchanged. No separate license is asserted here for those weights.
 
