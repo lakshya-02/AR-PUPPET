@@ -236,6 +236,51 @@ button:disabled:not(.dot) {
     light-dark(#b3d9ff, #171319) 78%
   );
 }
+#stage-tools {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+#stage-tools a,
+#stage-tools button {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#stage-tools #record-video {
+  background: var(--action);
+  color: var(--on-action);
+}
+#recording-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+#stage.clean-preview #threads,
+#stage.clean-preview #markers,
+#stage.clean-preview #status,
+#stage.clean-preview #expand,
+#stage.clean-preview #flip,
+#stage.clean-preview #hint,
+#stage.clean-preview #note,
+#stage.clean-preview #metrics,
+#stage.clean-preview #notice,
+#stage.clean-preview #shadow,
+#stage.clean-preview #drapes,
+#stage.clean-preview #boards {
+  visibility: hidden;
+}
 #stage.expanded {
   position: fixed;
   inset: 0;
@@ -574,6 +619,21 @@ dialog form {
   #modes button {
     padding: 0 5px;
   }
+  #stage-tools {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    translate: 0;
+    max-width: none;
+    gap: 4px;
+    padding: 4px;
+  }
+  #stage-tools a,
+  #stage-tools button {
+    min-height: 36px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   header {
@@ -674,6 +734,60 @@ dialog form {
 }
 #controls details {
   border: 0;
+}
+#animation .animation-help {
+  margin: 0 0 8px;
+}
+#animation .animation-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+#animation .animation-actions button,
+#animation .animation-actions a {
+  min-height: 40px;
+  padding: 0 8px;
+  text-align: center;
+}
+#animation #capture-pose {
+  background: var(--action);
+  color: var(--on-action);
+}
+#animation #pose-duration {
+  width: 92px;
+  min-height: 40px;
+  margin-left: auto;
+}
+#animation #playhead {
+  max-width: none;
+}
+#animation #keyframes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  max-height: 128px;
+  overflow: auto;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+#animation #keyframes button {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 4px;
+}
+#animation #keyframes button[aria-pressed='true'] {
+  background: var(--action);
+  color: var(--on-action);
+}
+#animation #animation-empty,
+#animation #animation-status {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 #controls summary {
   padding: 12px 0;

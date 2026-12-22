@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve } from 'node:path'
@@ -15,7 +16,11 @@ try {
       ...(fixture ? ['--use-file-for-fake-video-capture=' + resolve(fixture)] : []),
     ],
   })
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    acceptDownloads: true,
+  })
+  const page = await context.newPage()
   page.setDefaultTimeout(30000)
   const errors = []
   page.on('console', (m) => {
@@ -93,6 +98,44 @@ try {
   await $('#showMarkers').click()
   assert.equal(await $('.dot:visible').count(), 0)
   await $('#reset').click()
+  await $('#clean-preview').click()
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
+  assert.ok(await $('#threads').isHidden())
+  await $('#clean-preview').click()
+  await $('#animation summary').click()
+  await $('#capture-pose').click()
+  assert.match(await $('#animation-status').innerText(), /Pose 1 captured/)
+  await $('.dot').first().press('ArrowRight')
+  await page.waitForTimeout(100)
+  await $('#capture-pose').click()
+  assert.equal(await $('#playhead').getAttribute('max'), '1000')
+  await $('#playhead').evaluate((input) => {
+    input.value = '500'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await $('#play-animation').click()
+  assert.equal(await $('#play-animation').innerText(), 'Pause')
+  await page.waitForTimeout(100)
+  await $('#play-animation').click()
+  assert.equal(await $('#play-animation').innerText(), 'Play')
+  await $('#delete-pose').click()
+  assert.equal(await $('#keyframes li').count(), 1)
+  await $('#undo-animation').click()
+  assert.equal(await $('#keyframes li').count(), 2)
+  await $('#redo-animation').click()
+  assert.equal(await $('#keyframes li').count(), 1)
+  await $('#undo-animation').click()
+  const sequenceDownloadPromise = page.waitForEvent('download')
+  await $('#save-sequence').click()
+  await $('#download-sequence').click()
+  const sequenceDownload = await sequenceDownloadPromise
+  const sequencePath = await sequenceDownload.path()
+  assert.ok(sequencePath)
+  const sequenceFile = await readFile(sequencePath, 'utf8')
+  assert.equal(JSON.parse(sequenceFile).keyframes.length, 2)
+  await $('#load-sequence').setInputFiles(sequencePath)
+  await page.getByText('Sequence loaded. Select a pose or press Play.').waitFor()
+  assert.equal(await $('#keyframes li').count(), 2)
   await mode('Theatre')
   await $('#sync').click()
   assert.equal(await $('#assist').inputValue(), 'Dance')
@@ -123,10 +166,75 @@ try {
   await input.detach()
   assert.equal(await page.evaluate(() => window.sounded), 11)
   assert.equal(await $('#chord').inputValue(), 'G')
+  await mode('Solo')
+  await page.evaluate(() => {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
+    line.setAttribute('x1', '20')
+    line.setAttribute('y1', '20')
+    line.setAttribute('x2', '100')
+    line.setAttribute('y2', '100')
+    line.setAttribute('stroke', '#00ff00')
+    line.setAttribute('stroke-width', '24')
+    document.querySelector('#threads').append(line)
+  })
+  await $('#record-video').click()
+  assert.match(await $('#recording-status').innerText(), /Recording locally/)
+  await page.waitForTimeout(1100)
+  const completed = page.waitForFunction(() => !document.querySelector('#download-recording').hidden)
+  await $('#record-video').click()
+  await completed
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
+  const downloadPromise = page.waitForEvent('download')
+  await $('#download-recording').click()
+  const download = await downloadPromise
+  const media = await readFile(await download.path())
+  const recording = await page.evaluate(
+    async ({ content, type }) => {
+      const binary = atob(content)
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+      const player = document.createElement('video')
+      player.muted = true
+      player.src = URL.createObjectURL(new Blob([bytes], { type }))
+      await new Promise((resolve, reject) => {
+        player.onloadedmetadata = resolve
+        player.onerror = () => reject(new Error('The exported recording could not be decoded.'))
+      })
+      await player.play()
+      await new Promise((resolve) => player.requestVideoFrameCallback(resolve))
+      const canvas = document.createElement('canvas')
+      canvas.width = player.videoWidth
+      canvas.height = player.videoHeight
+      const context = canvas.getContext('2d')
+      context.drawImage(player, 0, 0)
+      const pixel = context.getImageData(60, 60, 1, 1).data
+      const image = context.getImageData(0, 0, canvas.width, canvas.height).data
+      let visiblePuppet = 0
+      for (let i = 0; i < image.length; i += 4)
+        if (Math.abs(image[i] - 34) + Math.abs(image[i + 1] - 36) + Math.abs(image[i + 2] - 45) > 40)
+          visiblePuppet++
+      player.pause()
+      URL.revokeObjectURL(player.src)
+      return {
+        width: player.videoWidth,
+        height: player.videoHeight,
+        pixel: [...pixel],
+        visiblePuppet,
+      }
+    },
+    {
+      content: media.toString('base64'),
+      type: download.suggestedFilename().endsWith('.mp4') ? 'video/mp4' : 'video/webm',
+    },
+  )
+  assert.ok(recording.width > 0 && recording.height > 0)
+  assert.ok(recording.visiblePuppet > 100, 'The exported video did not contain the rendered puppet.')
+  assert.ok(recording.pixel[1] < 100, 'The exported video included the bright editor thread.')
   await page.context().grantPermissions([])
   await $('#camera').click()
   await page.getByText(/Camera permission denied/).waitFor()
   assert.equal(await page.evaluate(() => window.audio.state), 'closed')
+  await mode('Duo')
+  await mode('Music')
   await page.context().grantPermissions(['camera'])
   await $('#players button:last-child').click()
   await $('#assist').selectOption('Dance')

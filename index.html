@@ -8,17 +8,17 @@
     <link rel="icon" href="/puppet.svg" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/src/base.css" />
-    <title>Puppet Studio — Hand-controlled AR theatre</title>
+    <title>Puppet Studio: move a 3D puppet with your hands</title>
     <meta
       name="description"
-      content="Turn your hands into a puppet theatre. Move six characters, perform a duet or play acoustic guitar in your browser."
+      content="Control a 3D puppet with webcam hand tracking, or rehearse by dragging the controls. Camera frames stay on your device."
     />
-    <meta property="og:title" content="Puppet Studio · Your hands. Your characters. Your stage." />
+    <meta property="og:title" content="Puppet Studio · Move a 3D puppet with your hands" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/social.jpg" />
     <meta
       property="og:description"
-      content="Pull the strings with your fingertips. Rehearse, dance and play guitar in your browser."
+      content="Track five fingertips to move a 3D puppet, or drag its controls to rehearse without a camera."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="/src/home.css" />
@@ -41,13 +41,13 @@
     <main>
       <section class="poster" aria-label="Introduction">
         <div class="copy">
-          <h1>Your hands.<br />Your characters.<br /><em>Your stage.</em></h1>
+          <h1>Move a 3D puppet<br /><em>with your hands.</em></h1>
           <p>
-            Pull the strings with your fingertips. Bring a 3D marionette to life with your camera, or
-            drag the dots to rehearse.
+            Choose from 6 characters. Your camera tracks five fingertips to move the puppet; drag its
+            on-screen controls to rehearse without a camera.
           </p>
           <a class="primary" id="launch" href="/studio.html"
-            >Launch Studio <svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></svg
+            >Open the studio <svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></svg
           ></a>
         </div>
         <figure>
@@ -69,74 +69,94 @@
           </figcaption>
         </figure>
       </section>
+      <section id="demo" aria-labelledby="demo-title">
+        <div class="demo-heading">
+          <h2 id="demo-title">See the strings in action</h2>
+          <p>
+            A short, silent recording of the studio. Drag the controls to rehearse, dance in Theatre,
+            then try Music. Live hand tracking starts when you allow camera access.
+          </p>
+        </div>
+        <video
+          controls
+          playsinline
+          preload="none"
+          width="1280"
+          height="720"
+          poster="/demo-poster.jpg"
+          aria-label="Puppet Studio walkthrough"
+          aria-describedby="demo-steps"
+        >
+          <source src="/demo.mp4" type="video/mp4" />
+          <a href="/demo.mp4">Download the demo</a>
+        </video>
+        <p id="demo-steps" class="demo-caption">
+          First, drag the colored dots to move the puppet. Next, choose Theatre and Dance together.
+          Finally, choose Music and press Strum to play a chord. This recording shows camera-free
+          rehearsal.
+        </p>
+      </section>
       <section id="guide">
-        <h2>How it works</h2>
-        <div>
-          <h3>Take the strings</h3>
-          <p>
-            Show an open palm, wrist in view. Your middle finger moves the head, thumb and pinky move the
-            hands, and index and ring fingers move the feet.
-          </p>
-        </div>
-        <div>
-          <h3>Share the stage</h3>
-          <p>
-            Choose Duo for a puppet on each hand. In Theatre, raise the curtain on a Kathputli dance or
-            cue a wave and a bow.
-          </p>
-        </div>
-        <div>
-          <h3>Play the guitar</h3>
-          <p>
-            In Music, flick your index finger to strum, curl a finger to pick a note or pinch to change
-            chords. Sound is synthesized on your device.
-          </p>
-        </div>
+        <details class="disclosure">
+          <summary>
+            <h2>What you can do</h2>
+            <span aria-hidden="true"></span>
+          </summary>
+          <div class="disclosure-content">
+            <div>
+              <h3>Rehearse without a camera</h3>
+              <p>Drag the on-screen controls with a mouse or touch.</p>
+            </div>
+            <div>
+              <h3>Move a puppet with hand tracking</h3>
+              <p>
+                Allow camera access, then bend your fingers to move the puppet’s head, hands and feet.
+              </p>
+            </div>
+            <div>
+              <h3>Try Duo, Theatre and Music</h3>
+              <p>
+                Duo and Theatre put two puppets on stage. Music lets your fingers strum and pick guitar
+                notes.
+              </p>
+            </div>
+          </div>
+        </details>
+        <details class="disclosure" id="privacy">
+          <summary>
+            <h2>Camera and privacy</h2>
+            <span aria-hidden="true"></span>
+          </summary>
+          <div class="disclosure-content">
+            <div>
+              <h3>Camera and hand tracking</h3>
+              <p>
+                Camera frames are processed on your device and never uploaded. The studio never requests
+                a microphone. Optional pose files store puppet controls and stage positions, not camera
+                frames; recordings and sequences are downloaded only when you choose.
+              </p>
+            </div>
+            <div>
+              <h3>Requests to this site</h3>
+              <p>
+                Your theme choice is saved in this browser. The host receives page and asset requests,
+                including your IP address.
+              </p>
+            </div>
+            <div>
+              <h3>MediaPipe usage metrics</h3>
+              <p>
+                This site blocks external metrics connections and has no ads or analytics.
+                <a href="/licenses/mediapipe-notice.txt"><u>Read MediaPipe’s usage notice</u></a
+                >.
+              </p>
+            </div>
+          </div>
+        </details>
       </section>
-      <section id="privacy">
-        <h2>Before you start</h2>
-        <div>
-          <h3>What you need</h3>
-          <p>
-            Use a recent browser with WebGL 2 and WebAssembly. For live tracking, use HTTPS, allow camera
-            access and face a light. You can rehearse with a mouse, touch or arrow keys without a camera.
-          </p>
-        </div>
-        <div>
-          <h3>Camera privacy</h3>
-          <p>
-            Only Start camera asks for access. Frames and hand positions stay on your device and are
-            never saved. Stop camera or leave the studio to release it. We never request a microphone.
-          </p>
-          <p>
-            Only your theme choice is saved in this browser. The host receives page and asset requests,
-            including your IP address.
-          </p>
-          <p>
-            Google’s <a href="/licenses/mediapipe-notice.txt"><u>MediaPipe notice</u></a> describes usage
-            metrics. This site blocks connections to external metrics services and adds no advertising or
-            analytics.
-          </p>
-        </div>
-      </section>
-      <details id="rig">
-        <summary>How do I import my own puppet?</summary>
-        <p>
-          In Studio, open Import character. Use a trusted, self-contained GLB or glTF 2.0 file up to 12
-          MiB with 14 rigid leaf meshes. Name two Head and Torso. Prefix each UpperArm, Forearm, Hand,
-          Thigh, Shin and Foot with Left or Right.
-        </p>
-        <p>
-          Use Y up, face +Z, center each part at its origin and align long bones with +Y. Aim for 0.94
-          units per arm bone, 0.97 per leg bone, a 1.5 unit torso and 2 unit head. Bake transforms. Use
-          one triangle primitive per part, at most 150,000 vertices and 150,000 triangles in total. Only
-          embedded PNG and JPEG images up to 2048 pixels per side are accepted, with a combined limit of
-          4,194,304 pixels. Omit extensions, animation clips and skins.
-        </p>
-      </details>
     </main>
     <footer>
-      <a class="brand" href="/">Puppet Studio</a><a href="/studio.html">Launch Studio ↗</a
+      <a class="brand" href="/">Puppet Studio</a><a href="/studio.html">Open the studio ↗</a
       ><a href="https://github.com/lakshya-02/AR-Puppet">GitHub ↗</a>
     </footer>
     <script type="module" src="/src/home.js"></script>
