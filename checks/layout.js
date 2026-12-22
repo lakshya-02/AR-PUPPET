@@ -10,7 +10,10 @@ async function check(type) {
   const chrome = type === chromium
   const browser = await type.launch(
     chrome
-      ? { channel: process.env.PUPPET_BROWSER || 'chrome', args: ['--enable-unsafe-swiftshader'] }
+      ? {
+          channel: process.env.PUPPET_BROWSER || 'chrome',
+          args: ['--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream'],
+        }
       : {},
   )
   try {
