@@ -1,4 +1,3 @@
-@import '@fontsource-variable/inter/index.css';
 :root {
   color-scheme: light dark;
   --blue: #2391ff;
@@ -23,7 +22,9 @@
   --ok: light-dark(#00714f, #57dfbc);
   --warning: light-dark(#965300, #ffcc78);
   --error: light-dark(#9d2240, #ff9fbb);
-  font-family: 'Inter Variable', system-ui, sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', 'Segoe UI',
+    system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
 }

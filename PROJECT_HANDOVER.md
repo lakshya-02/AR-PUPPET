@@ -26,7 +26,7 @@ Start camera requires permission. Once multiple lenses are available, the icon b
 
 Use the sun/moon toggle on either page. Only the light/dark preference persists. Advanced settings holds mirror, strings, markers, mapping, physics tuning, quality, imports and diagnostics. The mobile Controls button collapses the panel. Solo and Duo allow the full cast. Theatre exposes stage and story controls. Music reserves A for Guitarist and can include a partner.
 
-No camera or landmark uploads, recordings or microphone. Stop or hide the page to release capture and audio. Same-origin CSP, framing protection, HSTS, permissions policy and bounded embedded imports are described in [SECURITY.md](SECURITY.md). Never commit local CLI tokens or camera fixtures.
+Pose animation captures root transforms and puppet controls as structured keyframes. Move the puppet between captures, scrub or play the eased sequence, then save/load JSON locally. This is screen-space pose animation; grounded locomotion is not implemented. A user-started stage recording composites the camera and puppet locally and is offered as a video download; it excludes editing overlays, never requests microphone access, and is not uploaded. Camera frames and raw hand landmarks stay in the browser. Stop or hide the page to release camera capture and audio. Same-origin CSP, framing protection, HSTS, permissions policy and bounded embedded imports are described in [SECURITY.md](SECURITY.md). Never commit local CLI tokens or camera fixtures.
 
 ## Commands
 

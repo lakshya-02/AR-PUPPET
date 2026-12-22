@@ -8,17 +8,17 @@
     <link rel="icon" href="/puppet.svg" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/src/base.css" />
-    <title>Puppet Studio — Hand-controlled AR theatre</title>
+    <title>Puppet Studio — Create animated stories with your hands</title>
     <meta
       name="description"
-      content="Turn your hands into a puppet theatre. Move six characters, perform a duet or play acoustic guitar in your browser."
+      content="Create animated stories with hand gestures, pose snapshots and smooth transitions. Preview and record in your browser."
     />
-    <meta property="og:title" content="Puppet Studio · Your hands. Your characters. Your stage." />
+    <meta property="og:title" content="Puppet Studio · Create animated stories with your hands" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/social.jpg" />
     <meta
       property="og:description"
-      content="Pull the strings with your fingertips. Rehearse, dance and play guitar in your browser."
+      content="Create animated stories with hand gestures, pose snapshots and smooth transitions. Preview and record in your browser."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="/src/home.css" />
@@ -26,7 +26,7 @@
   <body>
     <header>
       <nav aria-label="Main">
-        <a class="brand" href="/">Puppet Studio</a><a href="#guide">How it works</a
+        <a class="brand" href="/">Puppet Studio</a><a href="#privacy">Privacy</a
         ><a href="https://github.com/lakshya-02/AR-Puppet">GitHub ↗</a
         ><button id="theme" aria-label="Dark theme" title="Toggle light and dark">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -41,16 +41,18 @@
     <main>
       <section class="poster" aria-label="Introduction">
         <div class="copy">
-          <h1>Your hands.<br />Your characters.<br /><em>Your stage.</em></h1>
+          <h1 id="intro-title">What is <em>Puppet Studio?</em></h1>
           <p>
-            Pull the strings with your fingertips. Bring a 3D marionette to life with your camera, or
-            drag the dots to rehearse.
+            Make animated stories without complex animation software. Move a character with hand
+            gestures, capture poses, and let smooth transitions connect them. Preview and record a clean
+            video in your browser.
           </p>
           <a class="primary" id="launch" href="/studio.html"
-            >Launch Studio <svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></svg
+            >Launch Studio
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7" /></svg
           ></a>
         </div>
-        <figure>
+        <figure aria-label="Character preview">
           <div class="bill">
             <span aria-hidden="true"></span
             ><img
@@ -64,79 +66,83 @@
           </div>
           <figcaption>
             <button aria-label="Previous character">←</button
-            ><span aria-live="off"><b id="actor">Street Star</b><small id="counter">01 / 06</small></span
+            ><span aria-live="polite"
+              ><b id="actor">Street Star</b><small id="counter">01 / 06</small></span
             ><button aria-label="Next character">→</button>
           </figcaption>
         </figure>
       </section>
-      <section id="guide">
-        <h2>How it works</h2>
-        <div>
-          <h3>Take the strings</h3>
-          <p>
-            Show an open palm, wrist in view. Your middle finger moves the head, thumb and pinky move the
-            hands, and index and ring fingers move the feet.
-          </p>
+      <section id="demo" aria-labelledby="demo-title">
+        <div class="demo-media">
+          <video
+            id="demo-video"
+            muted
+            loop
+            playsinline
+            preload="none"
+            width="960"
+            height="640"
+            poster="/demo-poster.jpg"
+            aria-label="Silent Puppet Studio demo showing Solo, Theatre, and Music performances"
+          >
+            <source src="/demo.mp4" type="video/mp4" />
+            <a href="/demo.mp4">Download the walkthrough video</a>
+          </video>
+          <button class="demo-toggle" id="demo-toggle" type="button" aria-label="Play video preview">
+            Play preview
+          </button>
         </div>
-        <div>
-          <h3>Share the stage</h3>
-          <p>
-            Choose Duo for a puppet on each hand. In Theatre, raise the curtain on a Kathputli dance or
-            cue a wave and a bow.
+        <div class="demo-copy">
+          <h2 id="demo-title">What you can do</h2>
+          <p class="demo-intro">
+            Direct a character, build a short sequence, then record a clean take—all in your browser.
           </p>
-        </div>
-        <div>
-          <h3>Play the guitar</h3>
-          <p>
-            In Music, flick your index finger to strum, curl a finger to pick a note or pinch to change
-            chords. Sound is synthesized on your device.
-          </p>
+          <ol class="demo-points">
+            <li>
+              <h3>Move characters with your hands</h3>
+              <p>
+                Use one or two tracked hands to control a puppet. Choose a character and tune its
+                movement and physics.
+              </p>
+            </li>
+            <li>
+              <h3>Build motion from poses</h3>
+              <p>
+                Capture a pose, change the character's position, and set a transition. Play or scrub
+                through the keyframes.
+              </p>
+            </li>
+            <li>
+              <h3>Stage and record a story</h3>
+              <p>
+                Set a Theatre scene or add music, hide editing strings in clean preview, and record the
+                finished animation.
+              </p>
+            </li>
+          </ol>
         </div>
       </section>
-      <section id="privacy">
-        <h2>Before you start</h2>
-        <div>
-          <h3>What you need</h3>
-          <p>
-            Use a recent browser with WebGL 2 and WebAssembly. For live tracking, use HTTPS, allow camera
-            access and face a light. You can rehearse with a mouse, touch or arrow keys without a camera.
-          </p>
-        </div>
-        <div>
-          <h3>Camera privacy</h3>
-          <p>
-            Only Start camera asks for access. Frames and hand positions stay on your device and are
-            never saved. Stop camera or leave the studio to release it. We never request a microphone.
-          </p>
-          <p>
-            Only your theme choice is saved in this browser. The host receives page and asset requests,
-            including your IP address.
-          </p>
-          <p>
-            Google’s <a href="/licenses/mediapipe-notice.txt"><u>MediaPipe notice</u></a> describes usage
-            metrics. This site blocks connections to external metrics services and adds no advertising or
-            analytics.
-          </p>
-        </div>
+      <section aria-label="Privacy information">
+        <details class="disclosure" id="privacy">
+          <summary>
+            <h2>Camera &amp; Privacy</h2>
+            <span aria-hidden="true"></span>
+          </summary>
+          <div class="disclosure-content">
+            <p>
+              Camera frames are processed on your device and never uploaded. The studio does not request
+              a microphone. Pose exports contain puppet controls and stage positions, not camera frames;
+              recordings and sequences are downloaded only when you choose. The host receives page and
+              asset requests, including your IP; there are no ads or analytics.
+              <a href="/licenses/mediapipe-notice.txt">MediaPipe usage notice</a>.
+            </p>
+          </div>
+        </details>
       </section>
-      <details id="rig">
-        <summary>How do I import my own puppet?</summary>
-        <p>
-          In Studio, open Import character. Use a trusted, self-contained GLB or glTF 2.0 file up to 12
-          MiB with 14 rigid leaf meshes. Name two Head and Torso. Prefix each UpperArm, Forearm, Hand,
-          Thigh, Shin and Foot with Left or Right.
-        </p>
-        <p>
-          Use Y up, face +Z, center each part at its origin and align long bones with +Y. Aim for 0.94
-          units per arm bone, 0.97 per leg bone, a 1.5 unit torso and 2 unit head. Bake transforms. Use
-          one triangle primitive per part, at most 150,000 vertices and 150,000 triangles in total. Only
-          embedded PNG and JPEG images up to 2048 pixels per side are accepted, with a combined limit of
-          4,194,304 pixels. Omit extensions, animation clips and skins.
-        </p>
-      </details>
     </main>
     <footer>
       <a class="brand" href="/">Puppet Studio</a><a href="/studio.html">Launch Studio ↗</a
+      ><a href="http://lakshya02.in">Contact me</a
       ><a href="https://github.com/lakshya-02/AR-Puppet">GitHub ↗</a>
     </footer>
     <script type="module" src="/src/home.js"></script>

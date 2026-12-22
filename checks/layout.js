@@ -44,13 +44,70 @@ async function check(type) {
     }
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
-    await $('#theme').click()
-    await inspect('landing-dark')
+    assert.equal(await $('video').count(), 1)
+    assert.equal(await $('footer a[href="http://lakshya02.in"]').innerText(), 'Contact me')
+    assert.equal(await $('video').getAttribute('controls'), null)
+    assert.equal(await $('video').getAttribute('muted'), '')
+    assert.equal(await $('video').getAttribute('loop'), '')
+    assert.equal(await $('video').getAttribute('autoplay'), null)
+    assert.equal(await $('details').count(), 1)
+    assert.equal(await $('#actor').innerText(), 'Street Star')
+    const figureBox = await $('figure').boundingBox()
+    const copyBox = await $('.copy').boundingBox()
+    const demoBox = await $('#demo').boundingBox()
+    const demoVideoBox = await $('video').boundingBox()
+    const demoCopyBox = await $('.demo-copy').boundingBox()
+    assert.ok(
+      copyBox.x + copyBox.width < figureBox.x,
+      'character preview should appear right of intro copy',
+    )
+    assert.ok(
+      demoBox.y >= (await p.evaluate(() => innerHeight)) - 2,
+      'demo video should begin below the initial desktop viewport',
+    )
+    assert.ok(
+      demoVideoBox.x + demoVideoBox.width < demoCopyBox.x,
+      'demo video should appear left of the walkthrough copy',
+    )
+    await $('video').scrollIntoViewIfNeeded()
+    await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
+    assert.equal(await $('video').evaluate((video) => video.muted), true)
+    assert.deepEqual(
+      await $('video').evaluate((video) => [video.videoWidth, video.videoHeight]),
+      [960, 640],
+      'demo video should focus on the full 3:2 studio stage',
+    )
+    await $('#demo-toggle').click()
+    await p.waitForFunction(() => document.querySelector('#demo-video').paused)
+    await $('#demo-toggle').click()
+    await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
+    await p.evaluate(() => window.scrollTo(0, 0))
+    await p.waitForFunction(() => document.querySelector('#demo-video').paused)
     await p.getByLabel('Next character').click()
     await p.getByText('Kathputli', { exact: true }).waitFor()
     await p.getByLabel('Previous character').click()
+    await p.getByText('Street Star', { exact: true }).waitFor()
+    await $('#privacy summary').click()
+    assert.equal(await $('#privacy').getAttribute('open'), '')
+    await $('#privacy summary').click()
+    await $('#theme').click()
+    await inspect('landing-dark')
     await p.setViewportSize({ width: 390, height: 844 })
     await inspect('landing-mobile', false)
+    const mobileCopyBox = await $('.copy').boundingBox()
+    const mobileFigureBox = await $('figure').boundingBox()
+    const mobileDemoBox = await $('#demo').boundingBox()
+    const mobileDemoVideoBox = await $('video').boundingBox()
+    const mobileDemoCopyBox = await $('.demo-copy').boundingBox()
+    assert.ok(
+      mobileCopyBox.y < mobileFigureBox.y,
+      'mobile layout should stack the text before the model',
+    )
+    assert.ok(mobileDemoBox.y > mobileFigureBox.y, 'mobile demo should follow the hero model')
+    assert.ok(
+      mobileDemoVideoBox.y < mobileDemoCopyBox.y,
+      'mobile demo should stack the video before its walkthrough copy',
+    )
     await $('#launch').focus()
     await p.keyboard.press('Enter')
     await p.waitForURL('**/studio.html')
