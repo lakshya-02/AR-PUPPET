@@ -16,7 +16,7 @@ export function noteName(midi) {
 export class Guitar {
   chord = 'C'
   assisted = true
-  sensitivity = 1
+  sensitivity = 1.25
   lastHit = -Infinity
   lastEvent = ''
   hits = 0
