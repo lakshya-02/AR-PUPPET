@@ -55,3 +55,32 @@ test('springs respond immediately, overshoot, damp and settle', () => {
 test('every preset withstands rapid gestures and dropped frames', () => {
   for (const name in presets) assert.ok(Math.abs(run(settings(name), true).at(-1) - 0.55) < 0.001)
 })
+
+test('the same suspension gesture produces similar sway across render rates', () => {
+  const peaks = [30, 60, 120, 144].map((rate) => {
+    const sim = new Springs()
+    const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    let peak = 0
+    for (let i = 0; i <= rate * 5; i++) {
+      const t = i / rate
+      const x = t > 1 && t < 3 ? 60 * Math.sin((t - 1) * Math.PI) : 0
+      sim.advance(target, { ...frame, x }, t * 1000, settings())
+      peak = Math.max(peak, Math.abs(sim.sway))
+    }
+    assert.ok(Math.abs(sim.sway) < 0.001)
+    return peak
+  })
+  assert.ok(Math.min(...peaks) > 0.04)
+  assert.ok(Math.max(...peaks) - Math.min(...peaks) < 0.003, peaks.join(', '))
+})
+
+test('reacquiring a reflected or rescaled palm does not throw the puppet', () => {
+  const sim = new Springs()
+  const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  const config = settings()
+  for (let i = 0; i < 120; i++) sim.advance(target, frame, (i * 1000) / 60, config)
+  sim.advance(target, { ...frame, x: 1000, scale: 120, side: -1 }, 2000, config)
+  sim.advance(target, { ...frame, x: -1000, scale: 120, side: -1 }, 3200, config)
+  assert.ok(Math.abs(sim.sway) < 0.001)
+  assert.ok(sim.points.every((p) => [p.x, p.y, p.vx, p.vy].every(Number.isFinite)))
+})
