@@ -1,0 +1,18 @@
+PUPPET STUDIO LANDING DEMO
+
+Output: demo.mp4
+Poster: demo-poster.jpg (frame extracted at 00:00:02)
+Provider: Google Flow, supplied by the project owner
+Model identifier: Unknown; not exposed in the supplied file
+Generated: 2026-12-22 (source file timestamp)
+Seed: Not provided
+Reference image: cast-0.png, as shown in the owner's Flow project
+
+Prompt:
+Create a short, silent landscape video for Puppet Studio. Keep the puppet exactly like the uploaded reference image, including its costume, colors, and proportions. On a warm, classic marionette stage, show the full puppet hanging from five fine colored strings. Begin with it relaxed. A gentle hand gesture moves the strings, and the puppet smoothly raises one arm and waves. At the end, fade out the strings and markers, leaving a clean view of the puppet holding its final pose. Use steady camera movement and soft amber and charcoal lighting. No narration, music, text, logos, fake software screens, guitar, walking, extra fingers, extra limbs, or changes to the character.
+
+Observed deviations in the generated clip: a guitar appears, characters change between shots, the hands and fingertip markers are visibly synthetic, and generated title text appears near the ending. Review the video before using it as a factual product demonstration.
+
+Processing: FFmpeg 9.0; resized to 1280x720; H.264, yuv420p, 24 fps, CRF 22. The source AAC audio track was muxed back into the video (32 kHz stereo, about 10 seconds). Its contents have not been independently verified as narration.
+Source SHA-256: 98AD6712CA290A4B3C38852313DC3D107B64EA0D7A27D23A4703AC3154299A8B
+Output SHA-256: AD81532B95B1FED8AE25901D97AE4AF274A2CAB08E6C0789816359170A78C178

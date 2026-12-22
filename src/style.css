@@ -65,6 +65,15 @@ h2 {
   width: 40px;
   padding: 0;
 }
+#camera-source {
+  max-width: 190px;
+  min-height: 40px;
+  padding: 0 8px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 #help span {
   display: none;
 }
@@ -556,6 +565,11 @@ dialog form {
   #modes {
     order: 1;
     width: 100%;
+  }
+  #camera-source {
+    order: 2;
+    width: 100%;
+    max-width: none;
   }
   main {
     height: auto;

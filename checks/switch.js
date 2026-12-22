@@ -47,6 +47,12 @@ try {
   await $('#flip').waitFor()
   const mirrored = () => p.evaluate(() => document.querySelector('video').classList.contains('mirrored'))
   assert.ok(await mirrored())
+  await p.waitForFunction(() => !document.querySelector('#camera-source').hidden)
+  assert.equal(await $('#camera-source').inputValue(), 'Front')
+  await $('#camera-source').selectOption('Rear')
+  await p.waitForFunction(() => !document.querySelector('video').classList.contains('mirrored'))
+  await $('#camera-source').selectOption('Front')
+  await p.waitForFunction(() => document.querySelector('video').classList.contains('mirrored'))
   const tracked = () =>
     p.waitForFunction(() => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2)
   if (fixture) await tracked()
@@ -64,7 +70,7 @@ try {
   }
   await $('#theme').click()
   await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
-  assert.equal(await p.evaluate(() => window.streams.length), 2)
+  assert.equal(await p.evaluate(() => window.streams.length), 4)
   assert.equal(await $('#character').inputValue(), 'Kathputli')
   assert.equal(await $('#assist').inputValue(), 'Dance')
   assert.equal(await $('#preset').inputValue(), 'Precision Control')
@@ -80,7 +86,7 @@ try {
   await $('#camera').click()
   assert.ok(
     await p.evaluate(
-      () => !window.overlap && window.streams.length === 4 && window.streams.every((s) => !s.active),
+      () => !window.overlap && window.streams.length === 6 && window.streams.every((s) => !s.active),
     ),
   )
   console.log('Simulated camera switch, state, recovery and cleanup passed')

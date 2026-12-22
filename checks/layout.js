@@ -74,9 +74,16 @@ async function check(type) {
     assert.equal(await $('video').evaluate((video) => video.muted), true)
     assert.deepEqual(
       await $('video').evaluate((video) => [video.videoWidth, video.videoHeight]),
-      [960, 640],
-      'demo video should focus on the full 3:2 studio stage',
+      [1280, 720],
+      'demo video should use the new landscape source dimensions',
     )
+    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'false')
+    await $('#demo-sound').click()
+    await p.waitForFunction(() => !document.querySelector('#demo-video').muted)
+    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
+    await $('#demo-sound').click()
+    await p.waitForFunction(() => document.querySelector('#demo-video').muted)
+    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'false')
     await $('#demo-toggle').click()
     await p.waitForFunction(() => document.querySelector('#demo-video').paused)
     await $('#demo-toggle').click()
