@@ -10,7 +10,7 @@
 
 ## A · Baseline
 
-Inspected the uncommitted main working tree, npm graph and lock, Vite config, assets, source, tests and docs. No existing commit or backend. All four direct dependencies used. Local baseline passed 17 tests, production build and simulated-camera Chrome integration. npm audit returned zero reported vulnerabilities. See [measurements](PERFORMANCE.md).
+Inspected the uncommitted main working tree, npm graph and lock, Vite config, assets, source, tests and docs. No existing commit or backend. All four direct dependencies used. Local baseline passed 17 tests, production build and simulated-camera Chrome integration. npm audit returned zero reported vulnerabilities.
 
 | Risk   | Evidence in original tree                                                                                                                                                     | Decision                                                                       |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -35,7 +35,7 @@ Implemented both static entries, browser-native theme persistence, camera direct
 ## E and F · Reliability and validation
 
 - Resolved stale imports, late camera streams, background resources and worker stalls with cancellation and explicit ownership. Tested denied, missing and busy camera, unavailable rear camera, simulated audio failure, failed model fetch, context loss and recovery, repeated starts, late grants, rapid mode changes and character replacement.
-- Replaced constant HTML assembly with DOM construction, removed a redundant solo branch, separated frame capture from the UI and added typed boundary checks. Three.js remains the main bundle cost. See [timings](PERFORMANCE.md).
+- Replaced constant HTML assembly with DOM construction, removed a redundant solo branch, separated frame capture from the UI and added typed boundary checks. Three.js remains the main bundle cost.
 - Clean npm install, formatting, lint, strict checks on selected JS modules, all 20 Node tests and production build passed locally. No reported npm vulnerabilities. No unexpected console errors in the Chrome camera check. Both the standard simulated stream and two-hand fixture passed in Chrome.
 - Interactive preview checks passed in Chrome 159, Firefox 162.0.1 and WebKit 27.2 on Windows. Viewports included 320 × 640, 390 × 844, 768 × 1024, 844 × 390 and 1366 × 768. No physical phone or webcam was used.
 - Axe-core WCAG A/AA tagged checks returned zero violations in the sampled Chrome views. Tab order reached the mode buttons, theme, Help, camera and named fingertip buttons. Enter opened help, Escape returned focus and arrows moved markers. This is a partial accessibility review.
