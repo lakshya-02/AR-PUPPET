@@ -1,16 +1,16 @@
 # Puppet Studio documentation
 
 This folder is the technical documentation for Puppet Studio, a browser-based AR
-marionette theatre. The [root README](../README.md) is the player-facing guide.
+marionette theatre. The [user guide](USER_GUIDE.md) covers the player controls.
 These documents describe how the project is built, how each module behaves, and
 how to test and extend it.
 
 ## Start here
 
 - [Architecture and module responsibilities](ARCHITECTURE.md)
-- [Controls and gestures](../README.md#perform-a-show)
-- [Import rig](../README.md#import-a-character)
-- [Tests](../README.md#checks) and [device validation](DEVICES.md)
+- [Controls and gestures](USER_GUIDE.md#perform-a-show)
+- [Import rig](USER_GUIDE.md#import-a-character)
+- [Tests](USER_GUIDE.md#checks) and [device validation](DEVICES.md)
 - [Audit](AUDIT.md) and [security](../SECURITY.md)
 - [Build, deployment and rollback](DEPLOYMENT.md)
 - [Captured screens](screens/)
