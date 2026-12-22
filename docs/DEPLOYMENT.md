@@ -2,7 +2,7 @@
 
 ## Status and choice
 
-[The public candidate](https://ar-puppet.vercel.app/) runs on the Vercel Hobby plan. The CLI deploys independently of GitHub Actions. Complete the [device checks](docs/DEVICES.md) before general release.
+[The public candidate](https://ar-puppet.vercel.app/) runs on the Vercel Hobby plan. The CLI deploys independently of GitHub Actions. Complete the [device checks](DEVICES.md) before general release.
 
 Vercel fits the existing Vite build, offers automatic HTTPS, [header rules](https://vercel.com/docs/project-configuration/vercel-json), [CDN compression](https://vercel.com/docs/how-vercel-cdn-works/compression), previews and rollback. No functions or storage required. [Cloudflare Pages](https://developers.cloudflare.com/pages/platform/limits/) also fits its 25 MiB individual file limit, but would need [a separate header file](https://developers.cloudflare.com/pages/configuration/headers/). [Netlify](https://www.netlify.com/pricing/) is another static option with credit-based metering. Keeping one deployment target avoids maintaining multiple policies.
 

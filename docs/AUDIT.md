@@ -30,7 +30,7 @@ The high-risk importer issue is addressed within a deliberately narrow glTF subs
 
 ## C and D · Presentation and interaction
 
-Implemented both static entries, browser-native theme persistence, camera direction, accessible controls, keyboard rehearsal and a distraction-free stage. All six characters were reviewed as actual renders. Updated guitar attachment and the Jester and Robot string anchors. Fixed a clipped physics preset, narrow landscape mode spacing and error/chord overlay collision. Captures cover [light](docs/screens/landing-light.jpg) and [dark](docs/screens/landing-dark.jpg) entry, [light](docs/screens/solo-light.jpg) and [dark](docs/screens/solo-dark.jpg) studio, [Duo](docs/screens/duo.jpg), [Theatre](docs/screens/theatre.jpg), [Music](docs/screens/music.jpg), [phone](docs/screens/studio-mobile.jpg), [landscape](docs/screens/landscape.jpg), [permission](docs/screens/permission.jpg) and [invalid import](docs/screens/import-error.jpg).
+Implemented both static entries, browser-native theme persistence, camera direction, accessible controls, keyboard rehearsal and a distraction-free stage. All six characters were reviewed as actual renders. Updated guitar attachment and the Jester and Robot string anchors. Fixed a clipped physics preset, narrow landscape mode spacing and error/chord overlay collision. Captures cover [light](screens/landing-light.jpg) and [dark](screens/landing-dark.jpg) entry, [light](screens/solo-light.jpg) and [dark](screens/solo-dark.jpg) studio, [Duo](screens/duo.jpg), [Theatre](screens/theatre.jpg), [Music](screens/music.jpg), [phone](screens/studio-mobile.jpg), [landscape](screens/landscape.jpg), [permission](screens/permission.jpg) and [invalid import](screens/import-error.jpg).
 
 ## E and F · Reliability and validation
 
@@ -48,7 +48,7 @@ GitHub origin is configured. CI uses a clean npm install, Gitleaks, dependency a
 | Severity | Open item                                                                                           | Gate                                                                                   |
 | -------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Critical | No known unresolved finding in the reviewed scope                                                   | Continue dependency and host review.                                                   |
-| Medium   | Physical camera latency, fast crossings, occlusion, speaker response and phone thermals             | Complete [hardware checks](docs/DEVICES.md) before broad release.                      |
+| Medium   | Physical camera latency, fast crossings, occlusion, speaker response and phone thermals             | Complete [hardware checks](DEVICES.md) before broad release.                           |
 | Medium   | Parser and decoder work still occurs locally, hardware and assistive technology coverage incomplete | Import trusted files only. Validate representative textured assets and screen readers. |
 | Low      | Studio JS exceeds Vite's advisory threshold                                                         | Kept off the landing page. Revisit if measured mobile startup is slow.                 |
 
