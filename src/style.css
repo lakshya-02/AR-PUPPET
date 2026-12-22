@@ -1,5 +1,16 @@
+/* Studio chrome follows the landing palette; the performance canvas remains unchanged. */
+:root[data-theme='light'] {
+  --bg: #e8e3dc;
+  --surface: #fff;
+  --raised: #f3efe9;
+  --ink: #17202a;
+  --muted: #424b56;
+  --line: #d2c9be;
+  --edge: #68645e;
+}
 body {
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 1.4;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
@@ -23,13 +34,15 @@ header {
   border-bottom: 1px solid var(--line);
   gap: 12px;
   min-height: 72px;
+  background: var(--surface);
 }
 h1 {
   display: flex;
 }
 h2 {
-  font-size: 20px;
-  letter-spacing: -0.045em;
+  font-size: 21px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
 }
 #modes,
 #players {
@@ -79,7 +92,7 @@ h2 {
 }
 main {
   display: grid;
-  grid-template-columns: 1fr clamp(320px, 25vw, 400px);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 26vw, 400px);
   height: calc(100dvh - 72px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
   min-height: 340px;
 }
@@ -238,7 +251,8 @@ button:disabled:not(.dot) {
   position: relative;
   overflow: hidden;
   margin: 16px;
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 3px 14px #00000014;
   background: radial-gradient(
     ellipse at 50% 40%,
     light-dark(#f1f8ff, #543939),
@@ -882,5 +896,210 @@ dialog form {
   }
   #controls {
     padding-top: 8px;
+  }
+}
+
+/* Control surfaces: consistent reading rhythm, widths, and touch targets. */
+#controls {
+  gap: 6px;
+}
+#controls .heading {
+  margin-bottom: 2px;
+}
+#intro,
+small,
+.animation-help {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+#controls .field,
+#controls .toggle,
+#controls .slider,
+#mapping label {
+  font-weight: 560;
+  min-height: 42px;
+}
+#controls select,
+#animation #pose-duration {
+  height: 38px;
+  font-size: 14px;
+  border-radius: 8px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  padding: 0 8px;
+}
+#controls .field select,
+#mapping select {
+  width: 68%;
+  min-width: 0;
+}
+#controls details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding-inline: 10px;
+}
+#controls summary {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#controls summary::after {
+  color: var(--muted);
+  font-weight: 500;
+  flex: none;
+}
+#controls details[open] {
+  padding-bottom: 10px;
+}
+#controls #advanced {
+  margin-top: 0;
+}
+#controls #advanced h3 {
+  letter-spacing: -0.01em;
+  font-weight: 680;
+}
+#controls button {
+  font-size: 14px;
+}
+#controls .animation-actions button,
+#controls .animation-actions a {
+  font-size: 13px;
+}
+#stage-tools {
+  width: min(320px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #00000016;
+  padding: 8px;
+}
+#stage-tools a,
+#stage-tools button {
+  font-weight: 640;
+  font-size: 13px;
+  min-height: 38px;
+}
+#stage-tools a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#stage-tools #hint {
+  position: static;
+  transform: none;
+  width: auto;
+  max-width: none;
+  flex-basis: 100%;
+  padding: 0;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+}
+#stage-tools #hint svg {
+  width: 16px;
+  height: 16px;
+}
+#stage.clean-preview #hint {
+  display: none;
+}
+/* Keep the empty live region mounted for screen readers without allocating toolbar space. */
+#recording-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#recording-status:not(:empty) {
+  flex-basis: 100%;
+  max-width: 320px;
+  text-align: center;
+  line-height: 1.4;
+}
+#notice {
+  top: 60px;
+  bottom: auto;
+  z-index: 3;
+  border: 1px solid var(--line);
+}
+@media (max-width: 880px) {
+  #controls select {
+    height: 44px;
+  }
+  #controls .field,
+  #controls .toggle,
+  #controls .slider,
+  #mapping label {
+    min-height: 44px;
+  }
+  #controls details {
+    padding-inline: 12px;
+  }
+  #panel {
+    background: var(--raised);
+    font-weight: 680;
+  }
+  #stage-tools {
+    max-width: calc(100% - 16px);
+  }
+  #note {
+    bottom: 82px;
+  }
+}
+@media (max-width: 510px) {
+  #stage-tools {
+    width: auto;
+    padding: 6px;
+  }
+  #stage-tools a,
+  #stage-tools button {
+    min-height: 38px;
+    font-size: 12px;
+  }
+  #stage-tools #hint {
+    font-size: 11px;
+  }
+  #controls .field select,
+  #mapping select {
+    width: 66%;
+  }
+}
+@media (min-width: 375px) and (max-width: 510px) and (orientation: portrait) {
+  h1 .brand {
+    font-size: 14px;
+    gap: 5px;
+    letter-spacing: -0.045em;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #controls select,
+  #controls .field {
+    font-size: 13px;
+  }
+  #stage-tools {
+    padding: 5px;
+  }
+  #stage-tools #hint {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 355px) and (orientation: portrait) {
+  #controls #preset {
+    font-size: 12px;
+  }
+  #stage:not(.expanded):not(.duo) {
+    height: clamp(390px, 59svh, 640px);
   }
 }

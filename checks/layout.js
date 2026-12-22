@@ -201,13 +201,31 @@ async function check(type) {
       assert.deepEqual(errors, [])
       return
     }
+    async function studioControlLayout() {
+      const hint = await $('#hint').boundingBox()
+      const clean = await $('#clean-preview').boundingBox()
+      const tools = await $('#stage-tools').boundingBox()
+      assert.ok(hint && clean && tools, 'rehearsal guidance and preview actions stay visible')
+      assert.ok(hint.y + hint.height <= clean.y, 'rehearsal guidance must not overlap controls')
+      assert.ok(hint.x >= tools.x && hint.x + hint.width <= tools.x + tools.width)
+      const emptyStatus = await $('#recording-status').boundingBox()
+      assert.ok(emptyStatus.width <= 1 && emptyStatus.height <= 1, 'empty live region consumes no space')
+      const fields = await p.evaluate(() =>
+        ['#character', '#assist', '#preset'].map(
+          (id) => document.querySelector(id).getBoundingClientRect().x,
+        ),
+      )
+      assert.ok(Math.max(...fields) - Math.min(...fields) < 2, 'primary dropdowns should align')
+    }
     await inspect('studio-mobile')
+    await studioControlLayout()
     await p.setViewportSize({ width: 844, height: 390 })
     await inspect('landscape', false)
     await p.setViewportSize({ width: 1366, height: 768 })
     await inspect('solo-dark')
     await $('#theme').click()
     await inspect('solo-light')
+    await studioControlLayout()
     await $('#advanced summary').click()
     assert.equal(await p.evaluate(() => localStorage.getItem('theme')), 'light')
     await $('#help').focus()
