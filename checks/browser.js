@@ -109,15 +109,43 @@ try {
   await page.waitForTimeout(100)
   await $('#capture-pose').click()
   assert.equal(await $('#playhead').getAttribute('max'), '1000')
-  await $('#playhead').evaluate((input) => {
-    input.value = '500'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  await $('#play-animation').click()
-  assert.equal(await $('#play-animation').innerText(), 'Pause')
-  await page.waitForTimeout(100)
-  await $('#play-animation').click()
-  assert.equal(await $('#play-animation').innerText(), 'Play')
+  // A half-second remainder can expire before Playwright's next click on a slow GPU.
+  // Use a valid long transition for manual pause, and seek near the end for completion.
+  await $('#keyframes button').first().click()
+  await $('#pose-duration').fill('10000')
+  await $('#pose-duration').press('Tab')
+  assert.equal(await $('#playhead').getAttribute('max'), '10000')
+  const seek = (value) =>
+    $('#playhead').evaluate((input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, value)
+  const play = $('#play-animation')
+  await seek('500')
+  await play.click()
+  await page.waitForFunction(() => Number(document.querySelector('#playhead').value) > 500)
+  assert.equal(await play.innerText(), 'Pause')
+  await play.click()
+  assert.equal(await play.innerText(), 'Play')
+  const paused = Number(await $('#playhead').inputValue())
+  assert.ok(paused > 500 && paused < 10000, 'manual pause must stop before the end')
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
+  assert.equal(Number(await $('#playhead').inputValue()), paused)
+  await seek('9500')
+  await play.click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#playhead').value === '10000' &&
+      document.querySelector('#play-animation').textContent === 'Play',
+  )
+  assert.equal(await play.innerText(), 'Play')
+  await play.click()
+  await page.waitForFunction(() => Number(document.querySelector('#playhead').value) < 10000)
+  assert.equal(await play.innerText(), 'Pause')
+  await play.click()
+  assert.equal(await play.innerText(), 'Play')
   await $('#delete-pose').click()
   assert.equal(await $('#keyframes li').count(), 1)
   await $('#undo-animation').click()
@@ -313,7 +341,7 @@ try {
   for (const [name, text] of [
     ['NotFoundError', 'No camera found'],
     ['NotReadableError', 'Camera unavailable'],
-    ['OverconstrainedError', 'Rear camera unavailable'],
+    ['OverconstrainedError', 'Selected camera unavailable'],
   ]) {
     await page.evaluate((name) => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', name))

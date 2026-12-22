@@ -109,11 +109,17 @@ async function check(type) {
     )
     await $('video').scrollIntoViewIfNeeded()
     await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
-    assert.deepEqual(
-      await $('video').evaluate((video) => [video.videoWidth, video.videoHeight]),
-      [1280, 720],
-      'demo video should use the new landscape source dimensions',
-    )
+    const media = await $('video').evaluate((video) => ({
+      width: video.videoWidth,
+      height: video.videoHeight,
+      path: new URL(video.currentSrc).pathname,
+    }))
+    assert.equal(media.path, '/demo.mp4')
+    assert.ok(media.width > 0 && media.height > 0)
+    assert.ok(Math.abs(media.width / media.height - 16 / 9) < 0.02)
+    // Windows WebKit can report the initially scaled decoder size, not encoded pixels.
+    // Verify exact encoded dimensions on engines that report them, and landscape playback on all.
+    if (type !== webkit) assert.deepEqual([media.width, media.height], [1280, 720])
     assert.equal(await $('#demo-sound, #demo-toggle, .demo-controls').count(), 0)
     assert.equal(await $('#demo-playback').count(), 1)
     assert.equal(await $('video').evaluate((video) => video.volume), 0.5)
