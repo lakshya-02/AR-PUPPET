@@ -39,8 +39,6 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. On anot
 
 [User guide](docs/USER_GUIDE.md) · [Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Security and privacy](SECURITY.md) · [Deployment](docs/DEPLOYMENT.md)
 
-## Credits and contact
-
-Inspired by [Ibrahim Boona’s demonstration](https://x.com/boona11/status/2134414394822099050). The project has no public source license. See [rights and third-party notices](docs/USER_GUIDE.md#rights-and-assets).
+## Contact
 
 [Lakshya Singh — Portfolio](https://www.lakshya02.in/)
