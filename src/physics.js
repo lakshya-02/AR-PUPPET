@@ -32,7 +32,15 @@ export class Springs {
   carry = 0
   moving = false
   last = null
-  anchorTravel = { x: 0, y: 0 }
+  anchorTravel = { x: 0, y: 0, angle: 0 }
+  suspensionAngle = 0
+  suspensionVelocity = 0
+
+  resetSuspension() {
+    this.frame = null
+    this.anchorTravel.x = this.anchorTravel.y = this.anchorTravel.angle = 0
+    this.suspensionAngle = this.suspensionVelocity = 0
+  }
 
   advance(target, frame, now, config, tempo = 1) {
     const elapsed = this.last === null ? 1 / 60 : (now - this.last) / 1000
@@ -48,6 +56,14 @@ export class Springs {
     const down = Math.cos(frame.angle) * gravity * 0.00055
     const across = -Math.sin(frame.angle) * frame.side * gravity * 0.00065
     const sag = 0.65 + weight / stiffness
+    // A slower angular mode models the hanging torso following a moving support.
+    // Its restoring force and damping share the existing motion-style controls.
+    const suspensionFrequency = clamp(
+      (5.8 * Math.sqrt((gravity + 30) / 135) * Math.sqrt(100 / weight)) / (1 + elasticity * 0.003),
+      2.5,
+      9,
+    )
+    const suspensionDrag = 2 * suspensionFrequency * (damping / 155)
     // Integrate suspension travel over fixed simulation steps, not render frames.
     // A long gap, scale change, or reflected hand is a new anchor, not a throw.
     const dt = clamp(elapsed, 0, 0.0667)
@@ -71,9 +87,13 @@ export class Springs {
         -limit,
         limit,
       )
-    } else {
-      this.anchorTravel.x = this.anchorTravel.y = 0
-    }
+      const roll = frame.angle - this.frame.angle
+      this.anchorTravel.angle += clamp(
+        frame.side * Math.atan2(Math.sin(roll), Math.cos(roll)),
+        -8 * dt,
+        8 * dt,
+      )
+    } else this.resetSuspension()
     this.frame = { ...frame }
     this.carry += dt
     this.moving = this.carry < step
@@ -81,10 +101,27 @@ export class Springs {
       const fraction = Math.min(1, step / this.carry)
       const dx = this.anchorTravel.x * fraction
       const dy = this.anchorTravel.y * fraction
+      const roll = this.anchorTravel.angle * fraction
       this.anchorTravel.x -= dx
       this.anchorTravel.y -= dy
+      this.anchorTravel.angle -= roll
       this.carry = Math.max(0, this.carry - step)
-      body.vx = clamp(body.vx - dx * jiggle * 0.08, -10, 10)
+      // Split lateral response between the original local springs and the slower
+      // pendulum so the same gesture does not kick the body twice at full force.
+      body.vx = clamp(body.vx - dx * jiggle * 0.06, -10, 10)
+      const restoring = -(suspensionFrequency ** 2) * this.suspensionAngle
+      this.suspensionVelocity = clamp(
+        this.suspensionVelocity +
+          (restoring - suspensionDrag * this.suspensionVelocity) * step -
+          dx * jiggle * 0.018 +
+          roll * jiggle * 0.08,
+        -3.2,
+        3.2,
+      )
+      const nextAngle = this.suspensionAngle + this.suspensionVelocity * step
+      this.suspensionAngle = clamp(nextAngle, -0.32, 0.32)
+      if (nextAngle !== this.suspensionAngle) this.suspensionVelocity = 0
+      if (Math.abs(this.suspensionAngle) + Math.abs(this.suspensionVelocity) > 0.003) this.moving = true
       body.vy = clamp(body.vy - dy * jiggle * 0.05, -10, 10)
       let pull = 0,
         lift = 0
@@ -112,7 +149,9 @@ export class Springs {
       m.x = clamp(target[i].x + blend * (p.x - target[i].x + body.vx * swing), -1.3, 1.3)
       m.y = clamp(target[i].y + blend * (p.y - target[i].y + body.vy * swing), -1.3, 1.3)
     }
-    this.sway = blend * clamp(body.x + body.vx * jiggle * 0.0007, -0.28, 0.28)
+    // The existing authored sway channel drives torso translation/tilt and keeps
+    // animation snapshot format and fixed-length limb IK unchanged.
+    this.sway = blend * clamp(body.x + body.vx * jiggle * 0.0007 + this.suspensionAngle, -0.38, 0.38)
     this.bob = blend * clamp(body.y, -0.25, 0.25)
     this.wobble = blend * clamp(body.vx * jiggle * 0.001, -0.24, 0.24)
     return this.motion

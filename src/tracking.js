@@ -67,17 +67,17 @@ export function hangFrame(hand, width, height) {
   // Use a palm-derived envelope so curling one finger does not drag the whole doll.
   // The measured lowest fingertip still wins whenever it extends beyond the envelope.
   const envelope =
-    0.62 + 0.68 * Math.max(0, -Math.cos(hand.angle)) + 0.3 * Math.abs(Math.sin(hand.angle))
+    0.38 + 0.78 * Math.max(0, -Math.cos(hand.angle)) + 0.25 * Math.abs(Math.sin(hand.angle))
   const palmBottom = hand.y - hand.scale * envelope
   const lowest = Math.min(palmBottom, ...hand.markers.map((tip) => tip.y))
-  const gap = clamp(hand.scale * 0.06, 6, 18)
+  const gap = clamp(hand.scale * 0.035, 4, 10)
   const headClearance = 3.8
   const footClearance = 3.4
   const normalSize = Math.min(hand.scale / 4.25, width / 6.5, height / 8)
   // Taper the size as the hand approaches the bottom edge, but do not turn a
   // hanging doll into a tiny dot or teleport it above its own strings.
   const fittingSize = (lowest - gap - 8) / (headClearance + footClearance)
-  const scale = clamp(fittingSize, normalSize * 0.55, normalSize)
+  const scale = clamp(fittingSize, normalSize * 0.7, normalSize)
   const horizontalClearance = Math.min(width / 2, 2.6 * scale + 8)
   return {
     ...hand,

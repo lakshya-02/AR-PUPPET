@@ -289,6 +289,7 @@ function prepare(p, w, h, now) {
     p.alpha *= clamp((now - p.visibleSince + 10) / 120, 0, 1)
     const projected = project(hand.pose, video.videoWidth, video.videoHeight, w, h, mirror.checked)
     p.frame = hangFrame(projected, w, h)
+    if (!hand.tracking || hand.recovering) dynamics.resetSuspension()
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
     schedule()
   } else {

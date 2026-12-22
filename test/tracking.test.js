@@ -252,3 +252,28 @@ test('curling a fingertip inside the palm envelope does not move the suspended b
   near(before.scale, after.scale)
   assert.notDeepEqual(before.markers, after.markers)
 })
+
+test('upright and sideways hands support a closer character without shortening the exact pointers', () => {
+  const source = {
+    x: 400,
+    y: 350,
+    scale: 180,
+    angle: 0,
+    side: 1,
+    markers: mapping.map((i) => ({ x: 340 + i * 30, y: 370 + i * 3 })),
+  }
+  const normal = hangFrame(source, 800, 600)
+  const sideways = hangFrame({ ...source, angle: Math.PI / 2 }, 800, 600)
+  assert.ok(normal.y + 3.8 * normal.scale > source.y - 85, 'head rests closer to the upright palm')
+  assert.ok(sideways.y + 3.8 * sideways.scale > source.y - 130, 'sideways palm also has a shorter gap')
+  assert.deepEqual(normal.markers, source.markers)
+  let previous = normal
+  for (let n = 1; n <= 180; n++) {
+    const frame = hangFrame({ ...source, angle: (n * Math.PI) / 180 }, 800, 600)
+    assert.ok(Math.abs(frame.y - previous.y) < 4 && Math.abs(frame.scale - previous.scale) < 1)
+    assert.ok(frame.y + 3.5 * frame.scale < Math.min(source.y, ...source.markers.map((p) => p.y)))
+    previous = frame
+  }
+  const low = hangFrame({ ...source, y: 100 }, 800, 600)
+  assert.ok(low.scale >= normal.scale * 0.7, 'low hand keeps a legible doll instead of becoming tiny')
+})

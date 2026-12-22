@@ -93,6 +93,15 @@ test('built character rigs hang their real string attachments below fingertips',
         ends.every((end, i) => end.y < projected.markers[i].y),
         name + ' must hang below every string anchor',
       )
+      for (const sway of [-0.38, 0.38]) {
+        p.dynamics.sway = sway
+        p.dynamics.bob = 0.2
+        const swung = actor.update(p)
+        assert.ok(
+          swung.every((end, i) => end.y < projected.markers[i].y),
+          name + ' swing stays below anchors',
+        )
+      }
     }
     actor.dispose()
   }

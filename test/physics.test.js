@@ -94,3 +94,53 @@ test('reacquiring a reflected or rescaled palm does not throw the puppet', () =>
   assert.ok(Math.abs(sim.sway) < 0.001)
   assert.ok(sim.points.every((p) => [p.x, p.y, p.vx, p.vy].every(Number.isFinite)))
 })
+
+test('suspended torso has a bounded pendulum follow-through across render rates', () => {
+  const peaks = [30, 60, 120, 144].map((rate) => {
+    const sim = new Springs()
+    const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    const config = settings()
+    let peak = 0,
+      negative = 0,
+      positive = 0
+    for (let i = 0; i <= rate * 6; i++) {
+      const t = i / rate
+      const x = t < 1 ? 0 : t < 1.25 ? (t - 1) * 480 : 120
+      const angle = t > 2 && t < 2.5 ? Math.sin((t - 2) * 2 * Math.PI) * 0.3 : 0
+      sim.advance(target, { ...frame, x, angle }, t * 1000, config)
+      assert.ok(Number.isFinite(sim.suspensionAngle) && Math.abs(sim.suspensionAngle) <= 0.32)
+      peak = Math.max(peak, Math.abs(sim.suspensionAngle))
+      negative = Math.min(negative, sim.suspensionAngle)
+      positive = Math.max(positive, sim.suspensionAngle)
+    }
+    assert.ok(
+      negative < -0.05 && positive > 0.01,
+      'pendulum trails, overshoots and responds to wrist motion',
+    )
+    assert.ok(Math.abs(sim.suspensionAngle) < 0.002)
+    return peak
+  })
+  assert.ok(Math.max(...peaks) - Math.min(...peaks) < 0.025, peaks.join(', '))
+})
+
+test('wrist rotation takes the shortest angular path and discontinuities clear pending swing', () => {
+  const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  const config = settings()
+  const sim = new Springs()
+  sim.advance(target, { ...frame, angle: Math.PI - 0.01 }, 0, config)
+  sim.advance(target, { ...frame, angle: -Math.PI + 0.01 }, 16.67, config)
+  assert.ok(Math.abs(sim.suspensionAngle) < 0.02)
+  for (let i = 2; i < 15; i++) sim.advance(target, { ...frame, x: i * 8, angle: 0.3 }, i * 16.67, config)
+  assert.ok(Math.abs(sim.suspensionAngle) > 0.01)
+  // The live pipeline calls this on partial loss/reacquisition, before any new anchor.
+  sim.resetSuspension()
+  sim.advance(target, { ...frame, x: 700, angle: -0.2 }, 245, config)
+  assert.equal(sim.suspensionAngle, 0)
+  assert.equal(sim.suspensionVelocity, 0)
+  sim.advance(target, { ...frame, side: -1, scale: 110, angle: -0.15, x: 1000 }, 250, config)
+  assert.equal(sim.suspensionAngle, 0)
+  assert.equal(sim.suspensionVelocity, 0)
+  sim.advance(target, { ...frame, side: -1, scale: 110, angle: 0.5, x: -600 }, 1000, config)
+  assert.equal(sim.suspensionAngle, 0)
+  assert.equal(sim.suspensionVelocity, 0)
+})
