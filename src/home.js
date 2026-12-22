@@ -72,7 +72,7 @@ document.querySelectorAll('figcaption button').forEach((button, i) => {
 })
 
 const demoVideo = document.querySelector('#demo-video')
-if (demoVideo) mountDemo(demoVideo, reduced, document, window)
+if (demoVideo) mountDemo(demoVideo, reduced, document, window, document.querySelector('#demo-playback'))
 
 function reset() {
   target = index

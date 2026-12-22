@@ -16,30 +16,62 @@ class Events {
   }
 }
 
-function fixture({ blocked = false, reduce = false } = {}) {
+function fixture({ blocked = false, reduce = false, offscreen = false } = {}) {
   const video = Object.assign(new Events(), {
     paused: true,
     muted: false,
+    ended: false,
     attempts: [],
     play() {
       this.attempts.push(this.muted)
       if (blocked && !this.muted) return Promise.reject(new Error('Autoplay blocked'))
       this.paused = false
+      this.fire('play')
       return Promise.resolve()
     },
     pause() {
       this.paused = true
+      this.fire('pause')
     },
   })
   const reduced = Object.assign(new Events(), { matches: reduce })
   const doc = Object.assign(new Events(), { hidden: false })
   const win = new Events()
-  mountDemo(video, reduced, doc, win)
-  return { video, reduced, doc, win, allowSound: () => (blocked = false) }
+  let time = 0
+  Object.defineProperty(video, 'currentTime', {
+    get: () => time,
+    set: (value) => {
+      time = value
+      if (value === 0) video.ended = false
+    },
+  })
+  let intersect
+  if (offscreen)
+    win.IntersectionObserver = class {
+      constructor(callback) {
+        intersect = callback
+      }
+      observe() {}
+    }
+  const button = Object.assign(new Events(), {
+    setAttribute(name, value) {
+      this[name] = value
+    },
+  })
+  mountDemo(video, reduced, doc, win, button)
+  return {
+    video,
+    reduced,
+    doc,
+    win,
+    button,
+    intersect: (visible) => intersect([{ isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }]),
+    allowSound: () => (blocked = false),
+  }
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
-test('audible autoplay first, then muted loop if blocked, then genuine interaction enables sound', async () => {
+test('audible autoplay first, then muted playback if blocked, then genuine interaction enables sound', async () => {
   const { video, doc, allowSound } = fixture({ blocked: true })
   await tick()
   assert.deepEqual(video.attempts, [false, true])
@@ -51,6 +83,7 @@ test('audible autoplay first, then muted loop if blocked, then genuine interacti
   doc.fire('click', { isTrusted: true })
   assert.equal(video.muted, false)
   assert.equal(video.paused, false)
+  assert.equal(video.volume, 0.5)
 })
 
 test('reduced motion and hidden tabs pause, explicit keyboard play remains possible', () => {
@@ -75,5 +108,36 @@ test('reduced motion and hidden tabs pause, explicit keyboard play remains possi
   win.fire('pageshow')
   assert.equal(video.paused, false)
   reduced.fire('change')
+  assert.equal(video.paused, true)
+})
+
+test('one-shot demo begins in view, pauses offscreen and requires explicit replay after ending', () => {
+  const { video, doc, win, button, intersect } = fixture({ offscreen: true })
+  assert.equal(video.attempts.length, 0)
+  intersect(true)
+  assert.equal(video.paused, false)
+  assert.equal(button['aria-label'], 'Pause video')
+  intersect(false)
+  assert.equal(video.paused, true)
+  intersect(true)
+  assert.equal(video.paused, false)
+  video.currentTime = 10
+  video.ended = true
+  video.paused = true
+  video.fire('ended')
+  assert.equal(button['aria-label'], 'Replay video')
+  const attempts = video.attempts.length
+  doc.fire('click', { isTrusted: true })
+  win.fire('pagehide')
+  win.fire('pageshow')
+  intersect(false)
+  intersect(true)
+  assert.equal(video.attempts.length, attempts)
+  assert.equal(video.currentTime, 10)
+  button.fire('click')
+  assert.equal(video.currentTime, 0)
+  assert.equal(video.paused, false)
+  assert.equal(button['aria-label'], 'Pause video')
+  button.fire('click')
   assert.equal(video.paused, true)
 })
