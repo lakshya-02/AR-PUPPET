@@ -10,7 +10,7 @@ A local AR marionette theatre inspired by [Ibrahim Boona’s demonstration](http
 
 ## Documentation
 
-[Guide](docs/README.md) · [Architecture](ARCHITECTURE.md) · [Audit](AUDIT.md) · [Security](SECURITY.md) · [Deployment](DEPLOYMENT.md) · [Changes](CHANGELOG.md)
+[Guide](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Audit](docs/AUDIT.md) · [Security](SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Changes](docs/CHANGELOG.md)
 
 ## Run locally
 
@@ -125,7 +125,7 @@ To smoke-test on hardware, hold an open hand, check all five marker centers, ben
 
 Interactive previews were exercised with desktop Chrome, Playwright Firefox and Playwright WebKit. Automated camera testing uses simulated input in Chrome. A WebKit test does not verify Safari hardware. See the [device checklist](docs/DEVICES.md). The layout check includes axe-core and keyboard exercises. Set SCREENSHOTS=1 to refresh the [captured views](docs/screens/).
 
-The build is two static pages. Serve dist at the HTTPS root with the headers in vercel.json. See [deployment and rollback](DEPLOYMENT.md) for Vercel CLI steps, cost and health checks. No backend or API credentials are required. The camera worker requests its assets from the same origin. See [security and privacy](SECURITY.md) for MediaPipe's metrics disclosure and the network policy.
+The build is two static pages. Serve dist at the HTTPS root with the headers in vercel.json. See [deployment and rollback](docs/DEPLOYMENT.md) for Vercel CLI steps, cost and health checks. No backend or API credentials are required. The camera worker requests its assets from the same origin. See [security and privacy](SECURITY.md) for MediaPipe's metrics disclosure and the network policy.
 
 ## Rights and assets
 
