@@ -1,4 +1,5 @@
 import { characters } from './performance.js'
+import { mountDemo } from './demo-video.js'
 
 const cast = Object.keys(characters)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -71,71 +72,7 @@ document.querySelectorAll('figcaption button').forEach((button, i) => {
 })
 
 const demoVideo = document.querySelector('#demo-video')
-const demoToggle = document.querySelector('#demo-toggle')
-const demoSoundToggle = document.querySelector('#demo-sound')
-if (demoVideo && demoToggle && demoSoundToggle) {
-  let demoVisible = false
-  let userPaused = false
-  let manualPlay = false
-  const supportsIntersectionObserver = 'IntersectionObserver' in window
-
-  function updateDemoToggle() {
-    const playing = !demoVideo.paused
-    demoToggle.textContent = playing ? 'Pause preview' : 'Play preview'
-    demoToggle.setAttribute('aria-label', playing ? 'Pause video preview' : 'Play video preview')
-  }
-
-  function updateDemoSoundToggle() {
-    const soundOn = !demoVideo.muted
-    demoSoundToggle.textContent = soundOn ? 'Sound on' : 'Sound off'
-    demoSoundToggle.setAttribute('aria-label', soundOn ? 'Mute video sound' : 'Turn video sound on')
-    demoSoundToggle.setAttribute('aria-pressed', String(soundOn))
-  }
-
-  function syncDemoPlayback() {
-    const shouldPlay = demoVisible && !document.hidden && !userPaused && (!reduced.matches || manualPlay)
-    if (!shouldPlay) {
-      demoVideo.pause()
-      updateDemoToggle()
-      return
-    }
-    demoVideo.play().catch(updateDemoToggle)
-  }
-
-  demoVideo.addEventListener('play', updateDemoToggle)
-  demoVideo.addEventListener('pause', updateDemoToggle)
-  demoVideo.addEventListener('volumechange', updateDemoSoundToggle)
-  demoToggle.addEventListener('click', () => {
-    if (demoVideo.paused) {
-      userPaused = false
-      manualPlay = true
-      demoVisible = true
-    } else {
-      userPaused = true
-      manualPlay = false
-    }
-    syncDemoPlayback()
-  })
-  demoSoundToggle.addEventListener('click', () => {
-    demoVideo.muted = !demoVideo.muted
-    updateDemoSoundToggle()
-  })
-  if (supportsIntersectionObserver) {
-    new IntersectionObserver(
-      ([entry]) => {
-        demoVisible = entry.isIntersecting && entry.intersectionRatio >= 0.35
-        syncDemoPlayback()
-      },
-      { threshold: [0, 0.35] },
-    ).observe(demoVideo)
-  }
-  document.addEventListener('visibilitychange', syncDemoPlayback)
-  reduced.addEventListener('change', syncDemoPlayback)
-  window.addEventListener('pagehide', () => demoVideo.pause())
-  window.addEventListener('pageshow', syncDemoPlayback)
-  updateDemoToggle()
-  updateDemoSoundToggle()
-}
+if (demoVideo) mountDemo(demoVideo, reduced, document, window)
 
 function reset() {
   target = index

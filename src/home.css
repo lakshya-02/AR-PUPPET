@@ -165,11 +165,6 @@ main section:not(.poster) {
 .demo-media {
   min-width: 0;
 }
-.demo-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-}
 #demo video {
   display: block;
   width: 100%;
@@ -178,22 +173,6 @@ main section:not(.poster) {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #181718;
-}
-.demo-toggle {
-  min-height: 40px;
-  margin-top: 10px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-.demo-toggle:hover:enabled {
-  background: transparent;
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .demo-copy {
   max-width: 56ch;

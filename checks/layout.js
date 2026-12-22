@@ -51,7 +51,6 @@ async function check(type) {
     assert.equal(await $('video').getAttribute('loop'), '')
     assert.equal(await $('video').getAttribute('autoplay'), null)
     assert.equal(await $('video').getAttribute('poster'), null)
-    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
     assert.equal(await $('details').count(), 1)
     assert.equal(await $('#actor').innerText(), 'Street Star')
     const figureBox = await $('figure').boundingBox()
@@ -72,27 +71,35 @@ async function check(type) {
       'demo video should appear left of the walkthrough copy',
     )
     await $('video').scrollIntoViewIfNeeded()
-    if (await $('video').evaluate((video) => video.paused)) await $('#demo-toggle').click()
     await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
-    assert.equal(await $('video').evaluate((video) => video.muted), false)
     assert.deepEqual(
       await $('video').evaluate((video) => [video.videoWidth, video.videoHeight]),
       [1280, 720],
       'demo video should use the new landscape source dimensions',
     )
-    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
-    await $('#demo-sound').click()
-    await p.waitForFunction(() => document.querySelector('#demo-video').muted)
-    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'false')
-    await $('#demo-sound').click()
+    assert.equal(await $('#demo-sound, #demo-toggle, .demo-controls').count(), 0)
+    // A real site interaction must enable audio even when autoplay was blocked.
+    await $('#demo-title').click()
     await p.waitForFunction(() => !document.querySelector('#demo-video').muted)
-    assert.equal(await $('#demo-sound').getAttribute('aria-pressed'), 'true')
-    await $('#demo-toggle').click()
+    // The unobtrusive keyboard controls still allow stopping sound and motion.
+    await $('video').focus()
+    await p.keyboard.press('m')
+    await p.waitForFunction(() => document.querySelector('#demo-video').muted)
+    await p.keyboard.press('m')
+    await p.waitForFunction(() => !document.querySelector('#demo-video').muted)
+    await p.keyboard.press('Space')
     await p.waitForFunction(() => document.querySelector('#demo-video').paused)
-    await $('#demo-toggle').click()
+    await p.keyboard.press('Space')
     await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
     await p.evaluate(() => window.scrollTo(0, 0))
+    assert.equal(await $('video').evaluate((video) => video.paused), false)
+    // Respect reduced-motion preference but permit an explicit play request.
+    await p.emulateMedia({ reducedMotion: 'reduce' })
     await p.waitForFunction(() => document.querySelector('#demo-video').paused)
+    await $('video').focus()
+    await p.keyboard.press('Space')
+    await p.waitForFunction(() => !document.querySelector('#demo-video').paused)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
     await p.getByLabel('Next character').click()
     await p.getByText('Kathputli', { exact: true }).waitFor()
     await p.getByLabel('Previous character').click()

@@ -145,7 +145,7 @@ add a backend.
 | Snapshot and interpolation model | new `src/animation.js`, `src/main.js`, `src/puppet.js` only if a renderer seam is required |
 | Timeline and sequence files      | `studio.html`, `src/main.js`, `src/style.css`, `src/animation.js`                          |
 | Grounded movement and gait       | `src/rig.js`, `src/puppet.js`, `src/main.js`, focused tests                                |
-| Verification and docs            | `test/`, `checks/browser.js`, `ARCHITECTURE.md`, `README.md`, `docs/README.md`             |
+| Verification and docs            | `test/`, `checks/browser.js`, `docs/ARCHITECTURE.md`, `README.md`, `docs/README.md`        |
 
 ## Acceptance criteria
 

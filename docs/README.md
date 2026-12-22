@@ -7,12 +7,12 @@ how to test and extend it.
 
 ## Start here
 
-- [Architecture and module responsibilities](../ARCHITECTURE.md)
+- [Architecture and module responsibilities](ARCHITECTURE.md)
 - [Controls and gestures](../README.md#perform-a-show)
 - [Import rig](../README.md#import-a-character)
 - [Tests](../README.md#checks) and [device validation](DEVICES.md)
-- [Audit](../AUDIT.md) and [security](../SECURITY.md)
-- [Build, deployment and rollback](../DEPLOYMENT.md)
+- [Audit](AUDIT.md) and [security](../SECURITY.md)
+- [Build, deployment and rollback](DEPLOYMENT.md)
 - [Captured screens](screens/)
 
 ## Project at a glance
