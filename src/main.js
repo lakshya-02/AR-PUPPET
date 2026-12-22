@@ -804,6 +804,7 @@ function refresh() {
     b.setAttribute('aria-pressed', b === $('#players').children[editing])
   $('#players').hidden = !duo
   stage.classList.toggle('duo', duo)
+  stage.classList.toggle('theatre', mode === 'Theatre')
   video.classList.toggle('mirrored', mirror.checked)
   $('#threads').style.display = strings.checked ? '' : 'none'
   $('#hint').style.visibility = $('#showMarkers').checked ? '' : 'hidden'

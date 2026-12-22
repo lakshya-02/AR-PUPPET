@@ -1103,3 +1103,30 @@ small,
     height: clamp(390px, 59svh, 640px);
   }
 }
+
+/* Theatre's performance toolbar is a restrained frosted marquee. Other modes,
+   recording/clean preview and the exported scenery keep their original styling. */
+#stage.theatre:not(.clean-preview) #stage-tools {
+  background: light-dark(#fff6e7, #22191c);
+  border-color: light-dark(#bf9b70, #89644e);
+  box-shadow:
+    0 7px 24px #2a0c072b,
+    inset 0 1px #ffffff28;
+}
+@supports (backdrop-filter: blur(10px)) {
+  #stage.theatre:not(.clean-preview) #stage-tools {
+    background: light-dark(rgb(255 246 231 / 88%), rgb(34 25 28 / 88%));
+    backdrop-filter: blur(12px) saturate(1.12);
+  }
+  @media (max-width: 880px) {
+    #stage.theatre:not(.clean-preview) #stage-tools {
+      backdrop-filter: blur(8px) saturate(1.08);
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #stage.theatre:not(.clean-preview) #stage-tools {
+    background: light-dark(#fff6e7, #22191c);
+    backdrop-filter: none;
+  }
+}

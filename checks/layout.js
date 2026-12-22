@@ -254,7 +254,30 @@ async function check(type) {
       await $('#modes').getByText(name, { exact: true }).click()
       assert.equal(await $('#character').isDisabled(), name === 'Music')
       assert.equal(await $('#theatre').isVisible(), name === 'Theatre')
+      assert.equal(await $('#stage.theatre').count(), name === 'Theatre' ? 1 : 0)
       await inspect(name.toLowerCase())
+      const glass = () =>
+        $('#stage-tools').evaluate((el) => getComputedStyle(el).backdropFilter || 'none')
+      const supportsGlass = await p.evaluate(
+        () =>
+          CSS.supports('backdrop-filter', 'blur(10px)') &&
+          !matchMedia('(prefers-reduced-transparency: reduce)').matches,
+      )
+      if (name === 'Theatre') {
+        if (supportsGlass) assert.match(await glass(), /blur\(12px\)/)
+        assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
+        await $('#clean-preview').click()
+        assert.equal(await glass(), 'none')
+        assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
+        await $('#clean-preview').click()
+        await $('#theme').click()
+        await inspect('theatre-light')
+        await p.setViewportSize({ width: 390, height: 844 })
+        await inspect('theatre-mobile')
+        if (supportsGlass) assert.match(await glass(), /blur\(8px\)/)
+        await p.setViewportSize({ width: 1366, height: 768 })
+        await $('#theme').click()
+      } else assert.equal(await glass(), 'none')
     }
     if (chrome) {
       await p.context().grantPermissions([])
