@@ -177,23 +177,26 @@ main section:not(.poster) {
 }
 #demo .demo-playback {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  left: 6px;
+  bottom: 6px;
   display: grid;
   place-items: center;
+  box-sizing: border-box;
   width: 44px;
   height: 44px;
   min-height: 44px;
-  padding: 0;
-  border: 1px solid rgb(255 255 255 / 36%);
+  padding: 7px;
+  border: 0;
   border-radius: 50%;
-  background: rgb(0 0 0 / 70%);
+  background: rgb(0 0 0 / 42%);
+  background-clip: content-box;
   color: #fff;
-  font-size: 18px;
+  font-size: 14px;
   line-height: 1;
+  text-shadow: 0 1px 3px #000;
 }
 #demo .demo-playback:hover {
-  background: rgb(0 0 0 / 90%);
+  background-color: rgb(0 0 0 / 65%);
 }
 #demo .demo-playback:focus-visible {
   outline: 2px solid #fff;
@@ -339,30 +342,6 @@ footer a {
   #demo {
     grid-template-columns: 1fr;
     gap: 28px;
-  }
-  #demo .demo-playback {
-    position: absolute;
-    right: 10px;
-    bottom: 10px;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 1px solid rgb(255 255 255 / 36%);
-    border-radius: 50%;
-    background: rgb(0 0 0 / 70%);
-    color: #fff;
-    font-size: 18px;
-    line-height: 1;
-  }
-  #demo .demo-playback:hover {
-    background: rgb(0 0 0 / 90%);
-  }
-  #demo .demo-playback:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 2px;
   }
   .demo-copy {
     max-width: none;
