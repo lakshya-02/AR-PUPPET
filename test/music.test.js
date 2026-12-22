@@ -26,6 +26,14 @@ test('strums use speed, cooldown, hysteresis and chord assistance', () => {
   g.resetInput()
   assert.equal(g.read(bend(1, 0.7), neutral, 640), undefined)
 })
+test('a moderate unhurried index curl can strum at default sensitivity', () => {
+  const g = new Guitar()
+  g.read(neutral, neutral, 0)
+  g.read(bend(1, 0.12), neutral, 200)
+  const event = g.read(bend(1, 0.24), neutral, 400)
+  assert.ok(event, 'the index curl should trigger a strum')
+  assert.equal(event.pitches.length, 5)
+})
 test('single notes, pinch selection and no repeats on hold', () => {
   const g = new Guitar()
   g.read(neutral, neutral, 0)

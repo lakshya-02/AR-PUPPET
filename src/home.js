@@ -1,13 +1,14 @@
 import { characters } from './performance.js'
+
 const cast = Object.keys(characters)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const caption = document.querySelector('figcaption span')
 const bill = document.querySelector('.bill')
 const portraits = [document.querySelector('#portrait')]
-let index = 0,
-  target = 0,
-  timer,
-  away = false
+let index = 0
+let target = 0
+let timer
+let away = false
 
 function portrait(i) {
   if (!portraits[i]) {
@@ -18,12 +19,14 @@ function portrait(i) {
   }
   return portraits[i]
 }
+
 function schedule() {
   clearTimeout(timer)
   if (away || document.hidden || reduced.matches) return
   portrait((index + 1) % cast.length)
-  timer = setTimeout(() => move(1, false), 3000)
+  timer = setTimeout(() => move(1, false), 5000)
 }
+
 async function move(step, manual) {
   clearTimeout(timer)
   const next = (target = (target + step + cast.length) % cast.length)
@@ -62,13 +65,69 @@ async function move(step, manual) {
   }
   schedule()
 }
+
 document.querySelectorAll('figcaption button').forEach((button, i) => {
   button.onclick = () => move(i ? 1 : -1, true)
 })
+
+const demoVideo = document.querySelector('#demo-video')
+const demoToggle = document.querySelector('#demo-toggle')
+if (demoVideo && demoToggle) {
+  let demoVisible = false
+  let userPaused = false
+  let manualPlay = false
+  const supportsIntersectionObserver = 'IntersectionObserver' in window
+
+  function updateDemoToggle() {
+    const playing = !demoVideo.paused
+    demoToggle.textContent = playing ? 'Pause preview' : 'Play preview'
+    demoToggle.setAttribute('aria-label', playing ? 'Pause video preview' : 'Play video preview')
+  }
+
+  function syncDemoPlayback() {
+    const shouldPlay = demoVisible && !document.hidden && !userPaused && (!reduced.matches || manualPlay)
+    if (!shouldPlay) {
+      demoVideo.pause()
+      updateDemoToggle()
+      return
+    }
+    demoVideo.play().catch(updateDemoToggle)
+  }
+
+  demoVideo.addEventListener('play', updateDemoToggle)
+  demoVideo.addEventListener('pause', updateDemoToggle)
+  demoToggle.addEventListener('click', () => {
+    if (demoVideo.paused) {
+      userPaused = false
+      manualPlay = true
+      demoVisible = true
+    } else {
+      userPaused = true
+      manualPlay = false
+    }
+    syncDemoPlayback()
+  })
+  if (supportsIntersectionObserver) {
+    new IntersectionObserver(
+      ([entry]) => {
+        demoVisible = entry.isIntersecting && entry.intersectionRatio >= 0.35
+        syncDemoPlayback()
+      },
+      { threshold: [0, 0.35] },
+    ).observe(demoVideo)
+  }
+  document.addEventListener('visibilitychange', syncDemoPlayback)
+  reduced.addEventListener('change', syncDemoPlayback)
+  window.addEventListener('pagehide', () => demoVideo.pause())
+  window.addEventListener('pageshow', syncDemoPlayback)
+  updateDemoToggle()
+}
+
 function reset() {
   target = index
   schedule()
 }
+
 document.addEventListener('visibilitychange', reset)
 reduced.addEventListener('change', reset)
 window.addEventListener('pagehide', () => {

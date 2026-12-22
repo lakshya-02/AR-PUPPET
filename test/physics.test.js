@@ -20,6 +20,30 @@ function run(config, rapid = false) {
   }
   return trace
 }
+test('gravity makes the puppet hang below steady fingertip controls', () => {
+  const sim = new Springs()
+  const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  const config = settings()
+  const stationary = { ...frame, x: 0 }
+  for (let i = 0; i < 600; i++) sim.advance(target, stationary, (i * 1000) / 60, config)
+  assert.ok(sim.bob < -0.06, `expected visible gravity sag, got ${sim.bob}`)
+})
+
+test('hand travel makes the suspended puppet sway and then settle', () => {
+  const sim = new Springs()
+  const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  const config = settings()
+  for (let i = 0; i < 600; i++) sim.advance(target, { ...frame, x: 0 }, (i * 1000) / 60, config)
+  let peakSway = 0
+  for (let i = 600; i < 660; i++) {
+    const x = i < 615 ? (i - 600) * 8 : 120
+    sim.advance(target, { ...frame, x }, (i * 1000) / 60, config)
+    peakSway = Math.max(peakSway, Math.abs(sim.sway))
+  }
+  assert.ok(peakSway > 0.08, `expected visible suspension sway, got ${peakSway}`)
+  for (let i = 660; i < 1020; i++) sim.advance(target, { ...frame, x: 120 }, (i * 1000) / 60, config)
+  assert.ok(Math.abs(sim.sway) < 0.02, `expected damped settling, got ${sim.sway}`)
+})
 test('springs respond immediately, overshoot, damp and settle', () => {
   const soft = run(settings('Soft and Bouncy'))
   assert.ok(soft[0] > 0 && soft[0] < 0.55)
