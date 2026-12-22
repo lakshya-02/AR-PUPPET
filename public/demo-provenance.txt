@@ -13,6 +13,6 @@ Create a short, silent landscape video for Puppet Studio. Keep the puppet exactl
 
 Observed deviations in the generated clip: a guitar appears, characters change between shots, the hands and fingertip markers are visibly synthetic, and generated title text appears near the ending. Review the video before using it as a factual product demonstration.
 
-Processing: FFmpeg 9.0; resized to 1280x720; H.264, yuv420p, 24 fps, CRF 22; source audio removed to preserve the site's silent-preview behavior.
+Processing: FFmpeg 9.0; resized to 1280x720; H.264, yuv420p, 24 fps, CRF 22. The source AAC audio track was muxed back into the video (32 kHz stereo, about 10 seconds). Its contents have not been independently verified as narration.
 Source SHA-256: 98AD6712CA290A4B3C38852313DC3D107B64EA0D7A27D23A4703AC3154299A8B
-Output SHA-256: 3F8F52F240652C06C3F80A84C7BB60AE3577B9DB417CFEA7F0405F443ADD4826
+Output SHA-256: AD81532B95B1FED8AE25901D97AE4AF274A2CAB08E6C0789816359170A78C178
