@@ -34,7 +34,7 @@ h1 {
   font-weight: 815;
 }
 em {
-  font-style: normal;
+  font-style: italic;
   color: light-dark(#075bbd, var(--red));
   position: relative;
 }
@@ -142,27 +142,84 @@ figcaption button {
   border-color: var(--edge);
 }
 main section:not(.poster) {
-  display: grid;
-  grid-template-columns: 40% 1fr;
-  gap: 30px;
   padding: 64px 0;
   border-top: 1px solid var(--line);
+}
+#guide {
+  padding-block: 0;
 }
 h2 {
   font-size: clamp(30px, 3.6vw, 56px);
   letter-spacing: -0.06em;
-  grid-row: span 3;
 }
 h3 {
   font-size: 22px;
   letter-spacing: -0.035em;
 }
-section div p {
-  margin-top: 10px;
-  max-width: 60ch;
+.disclosure {
+  border-bottom: 1px solid var(--line);
+}
+.disclosure:first-child {
+  border-top: 1px solid var(--line);
+}
+.disclosure summary {
+  display: flex;
+  min-height: 88px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure summary h2 {
+  margin: 0;
+}
+.disclosure summary > span {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 26px;
+}
+.disclosure summary > span::before {
+  content: '+';
+  line-height: 1;
+}
+.disclosure[open] summary > span::before {
+  content: '\2212';
+}
+.disclosure-content {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding: 0 56px 32px 0;
+}
+.disclosure-content h3 {
+  margin-bottom: 12px;
+}
+.disclosure-content p {
+  max-width: 42ch;
+}
+.disclosure-content a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.disclosure-content a:hover {
+  text-decoration-thickness: 2px;
 }
 footer {
   border-top: 1px solid var(--line);
+}
+@media (min-width: 761px) and (max-width: 1023px) {
+  .disclosure-content {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 760px) {
   nav,
@@ -211,27 +268,26 @@ footer {
     gap: 8px;
   }
   main section:not(.poster) {
-    display: block;
     padding: 32px 0;
   }
-  h3 {
-    margin-top: 24px;
+  .disclosure summary {
+    min-height: 72px;
+  }
+  .disclosure summary h2 {
+    font-size: 28px;
+  }
+  .disclosure-content {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 0 0 24px;
+  }
+  .disclosure-content h3 {
+    margin-bottom: 6px;
+    font-size: 18px;
   }
   footer .brand::before {
     display: none;
   }
-}
-#rig {
-  padding: 22px 0 32px;
-  border-top: 1px solid var(--line);
-}
-#rig summary {
-  cursor: pointer;
-  font-weight: 650;
-}
-#rig p {
-  margin-top: 12px;
-  max-width: 72ch;
 }
 footer {
   flex-wrap: wrap;
@@ -244,4 +300,38 @@ footer a {
 }
 figure {
   position: relative;
+}
+.demo-heading {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 32px;
+  margin-bottom: 28px;
+}
+#demo h2 {
+  max-width: 12ch;
+}
+#demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+  background: #181718;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.demo-caption {
+  font-size: 14px;
+  margin-top: 16px;
+  max-width: 85ch;
+}
+@media (max-width: 760px) {
+  .demo-heading {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  #demo h2 {
+    max-width: none;
+  }
 }

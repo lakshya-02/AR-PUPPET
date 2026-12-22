@@ -101,6 +101,23 @@ export class AudioEngine {
   volume(level) {
     if (this.output) this.output.gain.setTargetAtTime(level, this.ctx.currentTime, 0.012)
   }
+  recording() {
+    if (!this.ctx || !this.output) return null
+    const destination = this.ctx.createMediaStreamDestination()
+    const context = this.ctx
+    const output = this.output
+    let active = true
+    output.connect(destination)
+    return {
+      stream: destination.stream,
+      release() {
+        if (!active) return
+        active = false
+        if (context.state !== 'closed') output.disconnect(destination)
+        for (const track of destination.stream.getTracks()) track.stop()
+      },
+    }
+  }
   play({ pitches, velocity }, when = this.ctx?.currentTime) {
     if (this.ctx?.state !== 'running') return false
     const ctx = this.ctx

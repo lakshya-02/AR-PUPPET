@@ -22,7 +22,7 @@ function schedule() {
   clearTimeout(timer)
   if (away || document.hidden || reduced.matches) return
   portrait((index + 1) % cast.length)
-  timer = setTimeout(() => move(1, false), 3000)
+  timer = setTimeout(() => move(1, false), 5000)
 }
 async function move(step, manual) {
   clearTimeout(timer)

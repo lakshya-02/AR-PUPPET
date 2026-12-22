@@ -1,6 +1,17 @@
 import { openCamera, release, cameras } from './camera.js'
 import './style.css'
 import { track } from './capture.js'
+import {
+  capturePose,
+  cloneSequence,
+  createSequence,
+  defaultTransition,
+  keyframeTime,
+  parseSequence,
+  sampleSequence,
+  sequenceDuration,
+} from './animation.js'
+import { createRecording } from './recording.js'
 import { Quality } from './quality.js'
 const quality = new Quality()
 import { AudioEngine, Guitar } from './music.js'
@@ -22,7 +33,7 @@ const sensitivity = $('#sensitivity'),
 const camera = $('#camera'),
   status = $('#status'),
   notice = $('#notice')
-let session, render, animation, feedback
+let session, render, animation, feedback, recording, recordingUrl, sequenceUrl, cleanBeforeRecording
 const audio = new AudioEngine()
 let frames = 0,
   detections = 0,
@@ -73,13 +84,32 @@ const preview = [
 ]
 const neutral = preview.map(([x, y]) => ({ x: x / 3, y: y / 3 }))
 
+function createAnimationState(character) {
+  const sequence = createSequence(character)
+  return {
+    sequence,
+    history: [cloneSequence(sequence)],
+    historyIndex: 0,
+    selectedIndex: -1,
+    defaultDurationMs: defaultTransition,
+    playheadMs: 0,
+    playbackStartMs: 0,
+    startedAt: 0,
+    active: false,
+    playing: false,
+  }
+}
+
 function defaults(index) {
+  const character = index ? 'Folk Dancer' : 'Street Star'
   return {
     index,
     parts: null,
     name: index ? 'B' : 'A',
     guitar: new Guitar(),
-    character: index ? 'Folk Dancer' : 'Street Star',
+    character,
+    animation: createAnimationState(character),
+    savedAnimations: new Map(),
     assist: 'Manual',
     action: '',
     started: -Infinity,
@@ -98,6 +128,15 @@ function defaults(index) {
 const players = [0, 1].map((index) => ({ ...defaults(index), hand: new Hand() }))
 const selected = () => players[editing]
 let cast = [players[0]]
+function setPlayerCharacter(player, character) {
+  if (player.animation.sequence.character !== character) {
+    player.animation.playing = false
+    player.animation.active = false
+    player.savedAnimations.set(player.animation.sequence.character, player.animation)
+    player.animation = player.savedAnimations.get(character) || createAnimationState(character)
+  }
+  player.character = character
+}
 function clearHands() {
   for (const p of players) {
     p.hand = new Hand()
@@ -194,8 +233,40 @@ function previewFrame(player, w, h) {
 function schedule() {
   if (!animation) animation = requestAnimationFrame(draw)
 }
+function advancePlayback(state, now) {
+  if (!state.playing) return
+  const total = sequenceDuration(state.sequence)
+  state.playheadMs = Math.min(total, state.playbackStartMs + now - state.startedAt)
+  if (state.playheadMs >= total) state.playing = false
+}
+function updateStroke(player, now) {
+  if (player.character !== 'Guitarist') return
+  const elapsed = now - player.guitar.lastHit
+  player.stroke =
+    elapsed >= 0 && elapsed < 250
+      ? -0.45 * player.guitar.velocity * Math.sin((elapsed * Math.PI) / 125)
+      : 0
+  if (elapsed < 460) schedule()
+}
 function prepare(p, w, h, now) {
   const { hand, dynamics, mapping, sensitivity } = p
+  const state = p.animation
+  if (state.active && state.sequence.keyframes.length) {
+    advancePlayback(state, now)
+    const pose = sampleSequence(state.sequence, state.playheadMs, w, h)
+    p.preview = !session
+    p.alpha = 1
+    p.frame = pose.frame
+    p.motion = pose.motion
+    Object.assign(dynamics, pose.secondary)
+    p.toward =
+      duo && players[1 - p.index].frame
+        ? Math.sign(players[1 - p.index].frame.x - p.frame.x) * p.frame.side
+        : 1
+    updateStroke(p, now)
+    if (state.playing) schedule()
+    return
+  }
   p.preview = !session
   let motion
   if (session) {
@@ -226,12 +297,7 @@ function prepare(p, w, h, now) {
     p.frame = previewFrame(p, w, h)
     motion = controls(p.dots, neutral, mapping, sensitivity)
   }
-  if (p.character === 'Guitarist') {
-    const elapsed = now - p.guitar.lastHit
-    p.stroke =
-      elapsed >= 0 && elapsed < 250 ? -0.45 * p.guitar.velocity * Math.sin((elapsed * Math.PI) / 125) : 0
-    if (elapsed < 460) schedule()
-  }
+  updateStroke(p, now)
   const began = metrics.hidden ? 0 : performance.now()
   p.motion = dynamics.advance(motion, p.frame, now, p.physics, characters[p.character]?.speed || 1)
   if (!metrics.hidden) physicsMs += performance.now() - began
@@ -248,6 +314,8 @@ function draw(now) {
   if (!w || !h) return
   for (const p of cast) prepare(p, w, h, now)
   render(w, h, cast, $('#warm').checked, quality.performance(now, $('#quality').value))
+  recording?.capture(now)
+  if (recording) schedule()
   for (const p of cast) drawStrings(p, h)
   frames++
   const label = cast
@@ -260,6 +328,7 @@ function draw(now) {
     'playing',
     cast.some((p) => now - p.guitar.lastHit < 230),
   )
+  updateAnimationUI()
 }
 function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
   const size = session
@@ -282,6 +351,269 @@ function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
     pin.setAttribute('cy', h - end.y)
     pin.setAttribute('r', size * 0.145)
   })
+}
+
+let renderedSequence = null
+let renderedSelection = -2
+function renderKeyframes(state) {
+  const list = $('#keyframes')
+  list.replaceChildren()
+  state.sequence.keyframes.forEach((frame, index) => {
+    const item = document.createElement('li')
+    const button = document.createElement('button')
+    const time = keyframeTime(state.sequence, index)
+    const label = `Pose ${index + 1} at ${(time / 1000).toFixed(1)} seconds`
+    button.type = 'button'
+    button.textContent = `Pose ${index + 1}`
+    button.title = label
+    button.setAttribute('aria-label', label)
+    button.setAttribute('aria-pressed', String(index === state.selectedIndex))
+    button.onclick = () => {
+      state.selectedIndex = index
+      state.playheadMs = time
+      state.active = true
+      state.playing = false
+      animationStatus(label + ' selected.')
+      updateAnimationUI()
+      schedule()
+    }
+    item.append(button)
+    list.append(item)
+  })
+  renderedSequence = state.sequence
+  renderedSelection = state.selectedIndex
+}
+function updateAnimationUI() {
+  const player = selected()
+  const state = player.animation
+  const sequence = state.sequence
+  const total = sequenceDuration(sequence)
+  const playhead = $('#playhead')
+  const durationInput = $('#pose-duration')
+  if (renderedSequence !== sequence || renderedSelection !== state.selectedIndex) renderKeyframes(state)
+  $('#animation-empty').hidden = sequence.keyframes.length > 0
+  if (playhead.max !== String(total)) playhead.max = String(total)
+  const time = Math.max(0, Math.min(total, state.playheadMs))
+  if (playhead.value !== String(Math.round(time))) playhead.value = String(Math.round(time))
+  $('#playhead-label').textContent = (time / 1000).toFixed(1) + ' s'
+  playhead.disabled = sequence.keyframes.length < 2
+  if (document.activeElement !== durationInput) {
+    const duration =
+      state.selectedIndex >= 0
+        ? sequence.keyframes[state.selectedIndex].durationMs
+        : state.defaultDurationMs
+    durationInput.value = String(duration)
+  }
+  $('#play-animation').disabled = sequence.keyframes.length < 2
+  $('#play-animation').textContent = state.playing ? 'Pause' : 'Play'
+  $('#live-controls').disabled = !state.active
+  $('#capture-pose').disabled = !player.frame || (!!session && !player.hand.tracking && !state.active)
+  $('#pose-duration').disabled = !sequence.keyframes.length && !!session && !player.hand.tracking
+  $('#delete-pose').disabled = state.selectedIndex < 0
+  $('#clear-animation').disabled = !sequence.keyframes.length
+  $('#undo-animation').disabled = state.historyIndex <= 0
+  $('#redo-animation').disabled = state.historyIndex >= state.history.length - 1
+  $('#save-sequence').disabled = !sequence.keyframes.length
+  for (const actor of players)
+    actor.handles.forEach(({ button }) => {
+      button.disabled = !!session || (actor === player && state.active)
+    })
+}
+function animationStatus(text) {
+  $('#animation-status').textContent = text
+}
+function commitSequence(player, next, selectedIndex = next.keyframes.length - 1) {
+  const state = player.animation
+  state.history = state.history.slice(0, state.historyIndex + 1)
+  state.sequence = cloneSequence(next)
+  state.history.push(cloneSequence(next))
+  if (state.history.length > 40) state.history.shift()
+  state.historyIndex = state.history.length - 1
+  state.selectedIndex = selectedIndex
+  state.playheadMs = selectedIndex >= 0 ? keyframeTime(state.sequence, selectedIndex) : 0
+  state.playing = false
+  state.active = false
+  updateAnimationUI()
+  schedule()
+}
+function restoreSequenceHistory(player, index) {
+  const state = player.animation
+  state.historyIndex = index
+  state.sequence = cloneSequence(state.history[index])
+  state.selectedIndex = Math.min(state.selectedIndex, state.sequence.keyframes.length - 1)
+  state.playheadMs = state.selectedIndex >= 0 ? keyframeTime(state.sequence, state.selectedIndex) : 0
+  state.playing = false
+  state.active = false
+  updateAnimationUI()
+  schedule()
+}
+function transitionLength() {
+  const duration = Number($('#pose-duration').value)
+  if (!Number.isInteger(duration) || duration < 250 || duration > 10000)
+    throw new Error('Transition length must be between 250 and 10,000 ms.')
+  return duration
+}
+$('#capture-pose').onclick = () => {
+  const player = selected()
+  const state = player.animation
+  try {
+    const duration = transitionLength()
+    const sampled =
+      state.active && state.sequence.keyframes.length
+        ? sampleSequence(state.sequence, state.playheadMs, stage.clientWidth, stage.clientHeight)
+        : null
+    const pose = capturePose(
+      {
+        character: player.character,
+        frame: sampled?.frame || player.frame,
+        motion: sampled?.motion || player.motion,
+        dynamics: sampled?.secondary || player.dynamics,
+      },
+      stage.clientWidth,
+      stage.clientHeight,
+      duration,
+    )
+    const next = cloneSequence(state.sequence)
+    if (next.keyframes.length) next.keyframes.at(-1).durationMs = duration
+    next.keyframes.push(pose)
+    state.defaultDurationMs = duration
+    commitSequence(player, next)
+    state.playheadMs = sequenceDuration(state.sequence)
+    animationStatus(`Pose ${next.keyframes.length} captured. Move the puppet and capture another.`)
+    updateAnimationUI()
+  } catch (error) {
+    animationStatus(error instanceof Error ? error.message : 'Could not capture this pose.')
+  }
+}
+$('#pose-duration').onchange = () => {
+  const player = selected()
+  const state = player.animation
+  try {
+    const duration = transitionLength()
+    state.defaultDurationMs = duration
+    if (state.selectedIndex >= 0) {
+      const next = cloneSequence(state.sequence)
+      next.keyframes[state.selectedIndex].durationMs = duration
+      const playhead = state.playheadMs
+      commitSequence(player, next, state.selectedIndex)
+      state.playheadMs = Math.min(playhead, sequenceDuration(state.sequence))
+    }
+    animationStatus('Transition length updated.')
+    updateAnimationUI()
+  } catch (error) {
+    animationStatus(error instanceof Error ? error.message : 'Invalid transition length.')
+    updateAnimationUI()
+  }
+}
+$('#playhead').oninput = (event) => {
+  const state = selected().animation
+  state.playheadMs = Number(event.target.value)
+  state.playing = false
+  state.active = state.sequence.keyframes.length > 0
+  updateAnimationUI()
+  schedule()
+}
+$('#play-animation').onclick = () => {
+  const state = selected().animation
+  if (state.playing) {
+    advancePlayback(state, performance.now())
+    state.playing = false
+  } else if (state.sequence.keyframes.length > 1) {
+    const total = sequenceDuration(state.sequence)
+    if (state.playheadMs >= total) state.playheadMs = 0
+    state.active = true
+    state.playing = true
+    state.playbackStartMs = state.playheadMs
+    state.startedAt = performance.now()
+  }
+  updateAnimationUI()
+  schedule()
+}
+$('#live-controls').onclick = () => {
+  const state = selected().animation
+  state.active = false
+  state.playing = false
+  updateAnimationUI()
+  schedule()
+}
+$('#delete-pose').onclick = () => {
+  const player = selected()
+  const state = player.animation
+  if (state.selectedIndex < 0) return
+  const next = cloneSequence(state.sequence)
+  next.keyframes.splice(state.selectedIndex, 1)
+  commitSequence(
+    player,
+    next,
+    next.keyframes.length ? Math.min(state.selectedIndex, next.keyframes.length - 1) : -1,
+  )
+  animationStatus(next.keyframes.length ? 'Pose deleted.' : 'All poses deleted.')
+}
+$('#clear-animation').onclick = () => {
+  const player = selected()
+  commitSequence(player, createSequence(player.character), -1)
+  animationStatus('Sequence cleared. Undo is available.')
+}
+$('#undo-animation').onclick = () => {
+  const state = selected().animation
+  if (state.historyIndex > 0) restoreSequenceHistory(selected(), state.historyIndex - 1)
+}
+$('#redo-animation').onclick = () => {
+  const state = selected().animation
+  if (state.historyIndex < state.history.length - 1)
+    restoreSequenceHistory(selected(), state.historyIndex + 1)
+}
+$('#save-sequence').onclick = () => {
+  const sequence = selected().animation.sequence
+  if (!sequence.keyframes.length) return
+  if (sequenceUrl) URL.revokeObjectURL(sequenceUrl)
+  sequenceUrl = URL.createObjectURL(
+    new Blob([JSON.stringify(sequence, null, 2)], { type: 'application/json' }),
+  )
+  const slug =
+    sequence.character
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'animation'
+  const link = $('#download-sequence')
+  link.href = sequenceUrl
+  link.download = `puppet-studio-${slug}.json`
+  link.hidden = false
+  animationStatus('Sequence ready. Download the JSON file to save it locally.')
+}
+$('#load-sequence-button').onclick = () => {
+  const input = $('#load-sequence')
+  input.value = ''
+  input.click()
+}
+$('#load-sequence').onchange = async (event) => {
+  const file = event.target.files[0]
+  if (!file) return
+  try {
+    if (file.size > 1024 * 1024) throw new Error('Sequence files must be smaller than 1 MiB.')
+    const sequence = parseSequence(await file.text())
+    const player = selected()
+    if (sequence.character !== 'Imported' && !characters[sequence.character])
+      throw new Error('This sequence names a character that is not available in the studio.')
+    if (sequence.character === 'Imported' && !player.parts)
+      throw new Error('Import the character used by this sequence before loading it.')
+    setPlayerCharacter(player, sequence.character)
+    const state = player.animation
+    state.sequence = cloneSequence(sequence)
+    state.history = [cloneSequence(sequence)]
+    state.historyIndex = 0
+    state.selectedIndex = 0
+    state.defaultDurationMs = sequence.keyframes[0].durationMs
+    state.playheadMs = 0
+    state.active = false
+    state.playing = false
+    animationStatus('Sequence loaded. Select a pose or press Play.')
+    refresh()
+  } catch (error) {
+    animationStatus(error instanceof Error ? error.message : 'Could not load this sequence.')
+  } finally {
+    event.target.value = ''
+  }
 }
 
 function setVolume() {
@@ -353,13 +685,18 @@ $('#model').onchange = async (e) => {
   if (!file) return
   e.target.value = ''
   const id = ++importId
+  if (p.animation.sequence.keyframes.length) {
+    e.target.value = ''
+    animationStatus('Save or clear this sequence before changing its imported character.')
+    return
+  }
   e.target.disabled = true
   try {
     const { loadPuppet } = await import('./import.js')
     const parts = await loadPuppet(file)
     if (id !== importId) return
     p.parts = parts
-    p.character = 'Imported'
+    setPlayerCharacter(p, 'Imported')
     refresh()
     message()
   } catch {
@@ -375,7 +712,7 @@ $('#model').onchange = async (e) => {
 $('#character').onchange = (e) => {
   const p = selected()
   importId++
-  p.character = e.target.value
+  setPlayerCharacter(p, e.target.value)
   if (p.character === 'Guitarist') {
     soundOn()
     p.guitar.resetInput()
@@ -440,7 +777,7 @@ function refresh() {
         'aria-label',
         p.name + ' · ' + fingers[i] + ' controls ' + parts[p.mapping[i]] + '. Use arrow keys to move.',
       )
-      button.disabled = !!session
+      button.disabled = !!session || (p === active && p.animation.active)
       button.hidden = !cast.includes(p) || !$('#showMarkers').checked
       line.style.display = pin.style.display = cast.includes(p) ? '' : 'none'
     })
@@ -480,6 +817,7 @@ function refresh() {
   slider(sensitivity, active.sensitivity, '×')
   slider(smoothing, active.smoothing)
   updateCalibration()
+  updateAnimationUI()
   schedule()
 }
 const saved = new Map()
@@ -526,6 +864,7 @@ function setMode(name) {
     clearHands()
   }
   editing = 0
+  for (const p of players) setPlayerCharacter(p, p.character)
   refresh()
 }
 for (const b of $('#modes').children) b.onclick = () => setMode(b.textContent)
@@ -582,6 +921,84 @@ function message(text = '') {
   clearTimeout(feedback)
   notice.hidden = !text
   notice.textContent = text
+}
+function setCleanPreview(clean) {
+  stage.classList.toggle('clean-preview', clean)
+  $('#clean-preview').setAttribute('aria-pressed', String(clean))
+  $('#clean-preview').textContent = clean ? 'Edit preview' : 'Clean preview'
+}
+function resetRecordingControls() {
+  $('#record-video').disabled = false
+  $('#record-video').textContent = 'Record video'
+  $('#clean-preview').disabled = false
+  if (cleanBeforeRecording !== undefined) setCleanPreview(cleanBeforeRecording)
+  cleanBeforeRecording = undefined
+}
+function recordingError(active, error) {
+  if (recording !== active) return
+  recording = null
+  resetRecordingControls()
+  $('#recording-status').textContent = error instanceof Error ? error.message : 'Could not record video.'
+}
+async function stopRecording() {
+  const active = recording
+  if (!active) return
+  $('#record-video').disabled = true
+  try {
+    const blob = await active.stop()
+    if (recording !== active) return
+    recording = null
+    resetRecordingControls()
+    if (recordingUrl) URL.revokeObjectURL(recordingUrl)
+    recordingUrl = URL.createObjectURL(blob)
+    const link = $('#download-recording')
+    link.href = recordingUrl
+    link.download =
+      'puppet-studio-' +
+      new Date().toISOString().replace(/[:.]/g, '-') +
+      ((active.mimeType || blob.type).includes('mp4') ? '.mp4' : '.webm')
+    link.hidden = false
+    $('#recording-status').textContent = 'Video ready. Download it when you are ready.'
+  } catch (error) {
+    recordingError(active, error)
+  }
+}
+$('#clean-preview').onclick = () => {
+  if (!recording) setCleanPreview(!stage.classList.contains('clean-preview'))
+}
+$('#record-video').onclick = () => {
+  if (recording) return stopRecording()
+  if (recordingUrl) {
+    URL.revokeObjectURL(recordingUrl)
+    recordingUrl = null
+    $('#download-recording').hidden = true
+  }
+  let audioRecording
+  try {
+    audioRecording = audio.recording()
+    recording = createRecording({
+      stage,
+      video,
+      puppet: $('canvas'),
+      mirrored: () => mirror.checked,
+      audio: audioRecording,
+    })
+    cleanBeforeRecording = stage.classList.contains('clean-preview')
+    setCleanPreview(true)
+    $('#clean-preview').disabled = true
+    $('#record-video').textContent = 'Stop recording'
+    $('#recording-status').textContent =
+      'Recording locally. Editing guides are excluded; microphone access is not used.'
+    const active = recording
+    active.start().catch((error) => recordingError(active, error))
+    schedule()
+  } catch (error) {
+    audioRecording?.release()
+    recording = null
+    resetRecordingControls()
+    $('#recording-status').textContent =
+      error instanceof Error ? error.message : 'Could not start video recording.'
+  }
 }
 calibrate.onclick = () => {
   if (!selected().hand.calibrate()) return
@@ -774,7 +1191,13 @@ canvas.addEventListener('webglcontextrestored', () => {
   message()
   schedule()
 })
-window.addEventListener('pagehide', () => stop())
+window.addEventListener('pagehide', () => {
+  recording?.cancel()
+  recording = null
+  if (recordingUrl) URL.revokeObjectURL(recordingUrl)
+  if (sequenceUrl) URL.revokeObjectURL(sequenceUrl)
+  stop()
+})
 new ResizeObserver(schedule).observe(stage)
 try {
   render = createPuppet($('canvas'))
