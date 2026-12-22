@@ -1,0 +1,106 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { openCamera } from '../src/camera.js'
+
+test('initial camera capture prefers a webcam over a phone camera', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const devices = [
+    { kind: 'videoinput', deviceId: 'phone-1', label: 'Phone Link Camera' },
+    { kind: 'videoinput', deviceId: 'webcam-1', label: 'Integrated Webcam' },
+  ]
+  const track = {
+    label: 'Integrated Webcam',
+    getSettings: () => ({ deviceId: 'webcam-1', facingMode: 'user' }),
+    stop() {},
+  }
+  const stream = { getVideoTracks: () => [track], getTracks: () => [track] }
+  let requested
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => devices,
+        getUserMedia: async (constraints) => {
+          requested = constraints
+          return stream
+        },
+      },
+    },
+  })
+
+  try {
+    await openCamera('user', null, () => true)
+    assert.equal(requested.video.deviceId?.exact, 'webcam-1')
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+    else delete globalThis.navigator
+  }
+})
+
+test('initial camera capture uses an enumerated device instead of forcing front-facing mode', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const track = {
+    label: '',
+    getSettings: () => ({ deviceId: 'default-camera' }),
+    stop() {},
+  }
+  let requested
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'default-camera', label: '' }],
+        getUserMedia: async (constraints) => {
+          requested = constraints
+          return { getVideoTracks: () => [track], getTracks: () => [track] }
+        },
+      },
+    },
+  })
+
+  try {
+    await openCamera('user', null, () => true)
+    assert.equal(requested.video.deviceId?.exact, 'default-camera')
+    assert.equal(requested.video.facingMode, undefined)
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+    else delete globalThis.navigator
+  }
+})
+
+test('explicit camera selection accepts a device with a different facing direction', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const devices = [
+    { kind: 'videoinput', deviceId: 'front-camera', label: 'Front Camera' },
+    { kind: 'videoinput', deviceId: 'rear-camera', label: 'Rear Camera' },
+  ]
+  const track = {
+    label: 'Rear Camera',
+    getSettings: () => ({ deviceId: 'rear-camera', facingMode: 'environment' }),
+    stop() {},
+  }
+  const stream = { getVideoTracks: () => [track], getTracks: () => [track] }
+  let requested
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => devices,
+        getUserMedia: async (constraints) => {
+          requested = constraints
+          return stream
+        },
+      },
+    },
+  })
+
+  try {
+    const previous = { id: 'front-camera', side: 'user', devices }
+    const result = await openCamera('user', previous, () => true, 'rear-camera')
+    assert.equal(requested.video.deviceId?.exact, 'rear-camera')
+    assert.equal(result.side, 'environment')
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
+    else delete globalThis.navigator
+  }
+})
