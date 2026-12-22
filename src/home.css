@@ -239,3 +239,40 @@ footer {
 footer a {
   font-size: 15px;
 }
+.bill img[aria-hidden] {
+  opacity: 0;
+}
+figure {
+  position: relative;
+}
+#rotation {
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 0;
+  background: none;
+  min-height: 28px;
+  gap: 7px;
+}
+#rotation i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--edge);
+}
+#rotation .current {
+  background: var(--brand);
+}
+#rotation:after {
+  content: '';
+  width: 6px;
+  height: 9px;
+  border-inline: 2px solid var(--muted);
+  box-sizing: border-box;
+}
+#rotation[aria-label^='Resume']:after {
+  border: 5px solid transparent;
+  border-left: 7px solid var(--muted);
+  border-right: 0;
+}

@@ -43,11 +43,12 @@ async function check(type) {
       if (issues.length) violations.push([label, issues])
     }
     await p.goto(server.resolvedUrls.local[0])
+    await $('#rotation').click()
     await inspect('landing-light')
     await $('#theme').click()
     await inspect('landing-dark')
     await p.getByLabel('Next character').click()
-    assert.equal(await $('#actor').textContent(), 'Kathputli')
+    await p.getByText('Kathputli', { exact: true }).waitFor()
     await p.getByLabel('Previous character').click()
     await p.setViewportSize({ width: 390, height: 844 })
     await inspect('landing-mobile', false)
