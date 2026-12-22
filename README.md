@@ -138,3 +138,7 @@ Third-party terms are preserved for [Three.js, MIT](public/licenses/three.txt), 
 - This is a screen-space overlay with a 3D character. The palm controls position, scale and in-plane rotation. There is no scene depth, hand occlusion or full 3D wrist reconstruction. Fingers that overlap, move directly toward the camera or leave the frame may be ambiguous. Extreme poses can intersect the body.
 - Keep one or two open palms facing the lens. Severe occlusion, reversed camera drivers or ambiguous handedness can interrupt identity assignment. If tracking stalls, back up enough to show the whole hand and spread the fingers. The stage crops the video to fill the viewport.
 - Model startup and inference speed depend on the device. Use a current browser with WebGL 2, WebAssembly, module workers and OffscreenCanvas. If permission was denied, allow camera access in site settings. If the camera is busy, close other camera apps.
+
+## Contact
+
+- [Lakshya Singh — Portfolio](https://www.lakshya02.in/)
