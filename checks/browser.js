@@ -103,12 +103,25 @@ try {
   await $('#play button').first().click()
   await page.waitForFunction(() => window.sounded === 5)
   await page.waitForTimeout(250)
+  // Make the flick duration independent of CDP round trips on software-rendered CI.
   const dot = await $('.dot').nth(1).boundingBox()
-  await page.mouse.move(dot.x + dot.width / 2, dot.y + 22)
-  await page.mouse.down()
-  await page.mouse.move(dot.x + dot.width / 2, dot.y + 185)
-  await page.mouse.up()
-  await page.waitForFunction(() => window.sounded >= 11)
+  const input = await page.context().newCDPSession(page)
+  const start = await page.evaluate(() => Date.now() / 1000)
+  const drag = (type, dy, ms) =>
+    input.send('Input.dispatchMouseEvent', {
+      type,
+      x: dot.x + dot.width / 2,
+      y: dot.y + dot.height / 2 + dy,
+      button: 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: 1,
+      timestamp: start + ms / 1000,
+    })
+  await drag('mousePressed', 0, 0)
+  await drag('mouseMoved', 160, 80)
+  await drag('mouseReleased', 160, 90)
+  await input.detach()
+  assert.equal(await page.evaluate(() => window.sounded), 11)
   assert.equal(await $('#chord').inputValue(), 'G')
   await page.context().grantPermissions([])
   await $('#camera').click()
