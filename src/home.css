@@ -82,7 +82,7 @@ h2.title-sheen {
 @supports (background-clip: text) and (color: light-dark(white, black)) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     .title-glint {
-      --title-highlight: light-dark(#805d37, #aebbc9);
+      --title-highlight: light-dark(#d35400, #aebbc9);
       display: block;
       background-image: linear-gradient(
         110deg,
@@ -100,7 +100,7 @@ h2.title-sheen {
       animation: title-sheen 3s ease-in-out infinite;
     }
     em .title-glint {
-      --title-highlight: light-dark(#956833, #ffe2e7);
+      --title-highlight: light-dark(#d35400, #ffe2e7);
     }
   }
   @keyframes title-sheen {
