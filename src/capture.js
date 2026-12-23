@@ -7,10 +7,11 @@ import { trackOnMain } from './capture-main.js'
  * @param {()=>void} clearHands
  * @param {()=>void} ready
  * @param {(hands:Observation[],width:number,height:number,processingMs:number,sampleTime:number)=>void} result
- * @param {()=>void} failed
+ * @param {(reason?:string)=>void} failed
  * @param {()=>Promise<import('./capture-main.js').Detector>} [loadMain]
+ * @param {(phase:string)=>void} [diagnostic]
  */
-export function track(video, count, clearHands, ready, result, failed, loadMain) {
+export function track(video, count, clearHands, ready, result, failed, loadMain, diagnostic = () => {}) {
   // iOS WebKit variants may lack worker WebGL, or MediaPipe may choose its
   // document canvas fallback inside a worker based on the browser UA.
   // Use the DOM-backed detector there, and recover once from unexpected
@@ -21,7 +22,7 @@ export function track(video, count, clearHands, ready, result, failed, loadMain)
       typeof Worker !== 'function' ||
       typeof createImageBitmap !== 'function')
   )
-    return trackOnMain(video, count, clearHands, ready, result, failed, loadMain)
+    return trackOnMain(video, count, clearHands, ready, result, failed, loadMain, diagnostic)
   let active = true
   let fallback = false
   let dispose = () => {}
@@ -29,12 +30,23 @@ export function track(video, count, clearHands, ready, result, failed, loadMain)
     if (!active || fallback) return
     fallback = true
     dispose()
-    if (!loadMain) return failed()
+    if (!loadMain) return failed('worker/failure')
     clearHands()
-    dispose = trackOnMain(video, count, clearHands, ready, result, failed, loadMain)
+    dispose = trackOnMain(video, count, clearHands, ready, result, failed, loadMain, diagnostic)
   }
   try {
-    dispose = trackWorker(video, count, clearHands, ready, result, recover)
+    diagnostic('worker: loading model')
+    dispose = trackWorker(
+      video,
+      count,
+      clearHands,
+      () => {
+        diagnostic('worker: model ready')
+        ready()
+      },
+      result,
+      recover,
+    )
   } catch {
     recover()
   }

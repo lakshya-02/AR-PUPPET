@@ -206,3 +206,30 @@ test('portrait camera prefers requested facing direction with portrait ideals; e
   assert.equal(requests[1].video.deviceId.exact, 'rear')
   assert.ok(requests.every((r) => r.audio === false))
 })
+
+test('initial camera may fall back to bare video when browser rejects all ideal constraints', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  t.after(() =>
+    original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator,
+  )
+  const track = { label: 'Front Camera', stop() {} }
+  const requests = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => [],
+        async getUserMedia(options) {
+          requests.push(options)
+          if (options.video !== true)
+            throw new DOMException('unsupported constraints', 'OverconstrainedError')
+          return { getVideoTracks: () => [track], getTracks: () => [track] }
+        },
+      },
+    },
+  })
+  const current = await openCamera('user', null, () => true, undefined, true)
+  assert.equal(current.side, 'user')
+  assert.equal(requests.at(-1).video, true)
+  assert.ok(requests.every((r) => r.audio === false))
+})

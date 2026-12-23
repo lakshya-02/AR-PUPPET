@@ -119,6 +119,8 @@ function fixture(t) {
   ]
   return {
     args,
+    video,
+    canvas,
     value,
     received,
     settings,
@@ -218,4 +220,78 @@ test('worker error switches once to the lazy DOM detector and ignores terminated
   stop()
   assert.equal(f.counts().closes, 1)
   assert.equal(f.counts().errors, 0)
+})
+
+test('a stalled video-frame callback switches once to bounded RAF without stale callbacks', async (t) => {
+  const f = fixture(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const diagnostics = []
+  let raf,
+    cancelledRaf = 0
+  const previousRaf = globalThis.requestAnimationFrame
+  const previousCancel = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = (fn) => {
+    raf = fn
+    return 999
+  }
+  globalThis.cancelAnimationFrame = () => {
+    cancelledRaf++
+  }
+  t.after(() => {
+    if (previousRaf) globalThis.requestAnimationFrame = previousRaf
+    else delete globalThis.requestAnimationFrame
+    if (previousCancel) globalThis.cancelAnimationFrame = previousCancel
+    else delete globalThis.cancelAnimationFrame
+  })
+  const stop = trackOnMain(
+    ...f.args,
+    async () => f.value,
+    (phase) => diagnostics.push(phase),
+  )
+  t.after(stop)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(f.counts().ready, 1)
+  t.mock.timers.tick(600)
+  assert.equal(f.counts().cancelled, 1)
+  assert.ok(diagnostics.includes('main: frame callback fallback'))
+  f.video.currentTime = 0.6
+  await raf(600)
+  assert.equal(f.received.length, 1)
+  await raf(700)
+  assert.equal(f.received.length, 1, 'same video time is not inferred again')
+  stop()
+  assert.equal(cancelledRaf, 1)
+  assert.equal(f.counts().closes, 1)
+})
+
+test('twelve empty canvas results probe direct video without double inference or losing the working source', async (t) => {
+  const f = fixture(t)
+  let direct = 0,
+    canvas = 0
+  f.value.detectForVideo = (input) => {
+    if (input === f.video) {
+      direct++
+      return {
+        landmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+        handedness: [[{ categoryName: 'Right', score: 0.9 }]],
+      }
+    }
+    assert.equal(input, f.canvas)
+    canvas++
+    return { landmarks: [], handedness: [] }
+  }
+  const phases = []
+  const stop = trackOnMain(
+    ...f.args,
+    async () => f.value,
+    (phase) => phases.push(phase),
+  )
+  t.after(stop)
+  await new Promise((resolve) => setImmediate(resolve))
+  for (let i = 0; i < 14; i++) await f.tick(i * 70, i * 0.07)
+  assert.equal(canvas, 12)
+  assert.equal(direct, 2)
+  assert.equal(f.received.length, 14)
+  assert.equal(f.received.at(-1)[0].length, 1)
+  assert.ok(phases.includes('main: probing direct video'))
 })
