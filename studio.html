@@ -83,6 +83,7 @@
         <pre id="metrics" hidden></pre>
         <div id="notice" role="alert" hidden></div>
       </section>
+      <div id="mobile-stage-tools" hidden></div>
       <aside aria-label="Performance controls">
         <button id="panel" aria-expanded="true" aria-controls="controls">Controls</button>
         <div id="controls">
@@ -117,186 +118,194 @@
               >Move your index to strum; middle, ring or pinky play notes. Or use the buttons.</small
             >
           </section>
-          <details id="animation">
-            <summary>Pose animation</summary>
-            <p class="animation-help">
-              Capture a pose, move the puppet, then capture another to make a short sequence.
-            </p>
-            <div class="animation-actions">
-              <button id="capture-pose" type="button" disabled>Capture pose</button>
-              <button id="play-animation" type="button" disabled>Play</button>
-              <button id="live-controls" type="button" disabled>Return to live pose</button>
-            </div>
-            <label class="field">
-              Transition length
-              <input id="pose-duration" type="number" min="250" max="10000" step="250" value="1000" />
-              <span>ms</span>
-            </label>
-            <label class="slider">
-              Timeline
-              <input id="playhead" type="range" min="0" max="0" step="10" value="0" disabled />
-              <output id="playhead-label" for="playhead">0.0 s</output>
-            </label>
-            <p id="animation-empty">Capture your first pose to begin.</p>
-            <ol id="keyframes" aria-label="Animation poses"></ol>
-            <div class="animation-actions">
-              <button id="delete-pose" type="button" disabled>Delete pose</button>
-              <button id="clear-animation" type="button" disabled>Clear poses</button>
-              <button id="undo-animation" type="button" disabled>Undo</button>
-              <button id="redo-animation" type="button" disabled>Redo</button>
-            </div>
-            <div class="animation-actions">
-              <button id="save-sequence" type="button" disabled>Save sequence</button>
-              <button id="load-sequence-button" type="button">Load sequence</button>
-              <a id="download-sequence" hidden>Download sequence</a>
-              <input
-                id="load-sequence"
-                type="file"
-                accept=".json,application/json"
-                hidden
-                aria-label="Choose animation sequence"
-              />
-            </div>
-            <output id="animation-status" role="status" aria-live="polite"></output>
-          </details>
-          <details id="sound">
-            <summary>Audio</summary>
-            <label class="slider"
-              >Volume<input type="range" id="volume" min="0" max="100" value="65" /><output
-                for="volume"
-              ></output
-            ></label>
-            <label class="toggle">Mute<input type="checkbox" id="mute" role="switch" /></label>
-            <label class="toggle"
-              >Folk accompaniment<input type="checkbox" id="backing" role="switch"
-            /></label>
-          </details>
+          <details id="more-tools">
+            <summary>More tools</summary>
+            <details id="animation">
+              <summary>Pose animation</summary>
+              <p class="animation-help">
+                Capture a pose, move the puppet, then capture another to make a short sequence.
+              </p>
+              <div class="animation-actions">
+                <button id="capture-pose" type="button" disabled>Capture pose</button>
+                <button id="play-animation" type="button" disabled>Play</button>
+                <button id="live-controls" type="button" disabled>Return to live pose</button>
+              </div>
+              <label class="field">
+                Transition length
+                <input id="pose-duration" type="number" min="250" max="10000" step="250" value="1000" />
+                <span>ms</span>
+              </label>
+              <label class="slider">
+                Timeline
+                <input id="playhead" type="range" min="0" max="0" step="10" value="0" disabled />
+                <output id="playhead-label" for="playhead">0.0 s</output>
+              </label>
+              <p id="animation-empty">Capture your first pose to begin.</p>
+              <ol id="keyframes" aria-label="Animation poses"></ol>
+              <div class="animation-actions">
+                <button id="delete-pose" type="button" disabled>Delete pose</button>
+                <button id="clear-animation" type="button" disabled>Clear poses</button>
+                <button id="undo-animation" type="button" disabled>Undo</button>
+                <button id="redo-animation" type="button" disabled>Redo</button>
+              </div>
+              <div class="animation-actions">
+                <button id="save-sequence" type="button" disabled>Save sequence</button>
+                <button id="load-sequence-button" type="button">Load sequence</button>
+                <a id="download-sequence" hidden>Download sequence</a>
+                <input
+                  id="load-sequence"
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  aria-label="Choose animation sequence"
+                />
+              </div>
+              <output id="animation-status" role="status" aria-live="polite"></output>
+            </details>
+            <details id="sound">
+              <summary>Audio</summary>
+              <label class="slider"
+                >Volume<input type="range" id="volume" min="0" max="100" value="65" /><output
+                  for="volume"
+                ></output
+              ></label>
+              <label class="toggle">Mute<input type="checkbox" id="mute" role="switch" /></label>
+              <label class="toggle"
+                >Folk accompaniment<input type="checkbox" id="backing" role="switch"
+              /></label>
+            </details>
 
-          <details id="actions">
-            <summary>Story gestures</summary>
-            <div id="cues">
-              <button>Wave</button><button>Bow</button><button>Jump</button><button>Nod</button>
-            </div>
-            <button id="voice-cue" type="button" disabled>Voice cue (English)</button>
-            <small id="voice-status" role="status" aria-live="polite"
-              >Checking local voice support…</small
-            >
-            <small
-              >Enable offline English first, then click Voice cue and wait for listening. Say one word:
-              Wave, Bow, Jump or Nod. Voice stays on-device and is disabled during recording.</small
-            >
-            <button id="sync">Dance together</button>
-            <label class="toggle"
-              >Recognize gestures<input id="recognize" type="checkbox" role="switch"
-            /></label>
-            <small
-              >Fold the pinky to jump (except Circus Jester), ring and pinky to wave, index and middle to
-              nod, or four fingers to bow.</small
-            >
-          </details>
-          <details id="theatre">
-            <summary>Circus stage</summary>
-            <label class="toggle">Curtains<input type="checkbox" id="curtains" role="switch" /></label>
-            <label class="toggle"
-              >Miniature stage<input type="checkbox" id="floor" role="switch"
-            /></label>
-            <label class="toggle">Warm lighting<input type="checkbox" id="warm" role="switch" /></label>
-          </details>
+            <details id="actions">
+              <summary>Story gestures</summary>
+              <div id="cues">
+                <button>Wave</button><button>Bow</button><button>Jump</button><button>Nod</button>
+              </div>
+              <button id="voice-cue" type="button" disabled>Voice cue (English)</button>
+              <small id="voice-status" role="status" aria-live="polite"
+                >Checking local voice support…</small
+              >
+              <small
+                >Enable offline English first, then click Voice cue and wait for listening. Say one word:
+                Wave, Bow, Jump or Nod. Voice stays on-device and is disabled during recording.</small
+              >
+              <button id="sync">Dance together</button>
+              <label class="toggle"
+                >Recognize gestures<input id="recognize" type="checkbox" role="switch"
+              /></label>
+              <small
+                >Fold the pinky to jump (except Circus Jester), ring and pinky to wave, index and middle
+                to nod, or four fingers to bow.</small
+              >
+            </details>
+            <details id="theatre">
+              <summary>Circus stage</summary>
+              <label class="toggle">Curtains<input type="checkbox" id="curtains" role="switch" /></label>
+              <label class="toggle"
+                >Miniature stage<input type="checkbox" id="floor" role="switch"
+              /></label>
+              <label class="toggle"
+                >Warm lighting<input type="checkbox" id="warm" role="switch"
+              /></label>
+            </details>
 
-          <details id="advanced">
-            <summary>Advanced settings</summary>
-            <label class="field"
-              >Movement<select id="assist">
-                <option>Manual</option>
-                <option>Dance</option>
-                <option>Walk</option>
-              </select></label
-            ><label class="field">Motion style<select id="preset"></select></label>
-            <button id="calibrate" disabled>Calibrate pose</button>
-            <label class="field"
-              >Quality<select id="quality">
-                <option>Auto</option>
-                <option>Performance</option>
-                <option>High Quality</option>
-              </select></label
-            >
-
-            <label class="toggle">
-              <svg viewBox="0 0 24 24"><path d="M12 3v18M2 5l7 7-7 7zm20 0-7 7 7 7z" /></svg>Mirror
-              camera
-              <input id="mirror" type="checkbox" role="switch" checked />
-            </label>
-            <label class="toggle">
-              <svg viewBox="0 0 24 24">
-                <circle cx="5" cy="15" r="3" />
-                <circle cx="13" cy="5" r="3" />
-                <circle cx="19" cy="19" r="3" />
-                <path d="m7 12 4-5m-3 9 8 2" /></svg
-              >Show strings
-              <input id="strings" type="checkbox" role="switch" checked />
-            </label>
-            <label class="toggle"
-              ><svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="4" /></svg
-              >Show markers<input id="showMarkers" type="checkbox" role="switch" checked
-            /></label>
-            <label class="slider"
-              >Sensitivity<input
-                type="range"
-                id="sensitivity"
-                min="0.4"
-                max="2"
-                step="0.1"
-                value="1.2" /><output for="sensitivity"></output
-            ></label>
-            <label class="slider"
-              >Smoothing<input type="range" id="smoothing" min="0" max="100" value="35" /><output
-                for="smoothing"
-              ></output
-            ></label>
-
-            <section id="guitar-tuning" hidden>
-              <h3>Guitar tuning</h3>
+            <details id="advanced">
+              <summary>Advanced settings</summary>
               <label class="field"
-                >Chord<select id="chord">
-                  <option>C</option>
-                  <option>G</option>
-                  <option>Am</option>
-                  <option>F</option>
+                >Movement<select id="assist">
+                  <option>Manual</option>
+                  <option>Dance</option>
+                  <option>Walk</option>
+                </select></label
+              ><label class="field">Motion style<select id="preset"></select></label>
+              <button id="calibrate" disabled>Calibrate pose</button>
+              <label class="field"
+                >Quality<select id="quality">
+                  <option>Auto</option>
+                  <option>Performance</option>
+                  <option>High Quality</option>
                 </select></label
               >
+
+              <label class="toggle">
+                <svg viewBox="0 0 24 24"><path d="M12 3v18M2 5l7 7-7 7zm20 0-7 7 7 7z" /></svg>Mirror
+                camera
+                <input id="mirror" type="checkbox" role="switch" checked />
+              </label>
+              <label class="toggle">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="5" cy="15" r="3" />
+                  <circle cx="13" cy="5" r="3" />
+                  <circle cx="19" cy="19" r="3" />
+                  <path d="m7 12 4-5m-3 9 8 2" /></svg
+                >Show strings
+                <input id="strings" type="checkbox" role="switch" checked />
+              </label>
               <label class="toggle"
-                >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
+                ><svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="12" cy="12" r="4" /></svg
+                >Show markers<input id="showMarkers" type="checkbox" role="switch" checked
               /></label>
               <label class="slider"
-                >Finger sensitivity<input
+                >Sensitivity<input
                   type="range"
-                  id="strumGain"
-                  min="50"
-                  max="180"
-                  value="125" /><output for="strumGain"></output
+                  id="sensitivity"
+                  min="0.4"
+                  max="2"
+                  step="0.1"
+                  value="1.2" /><output for="sensitivity"></output
               ></label>
-              <small
-                >Pinch thumb and index to change chords. Adjust sensitivity for smaller gestures.</small
-              >
-            </section>
-            <section id="mapping"><h3>Finger mapping</h3></section>
-            <section id="physics">
-              <h3>Motion tuning</h3>
-              <small
-                >Auto adjusts hanging motion with palm tilt. Upright = Classic, tilt = Natural Swing,
-                farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
-              >
-            </section>
-            <section id="import">
-              <h3>Import character</h3>
-              <small
-                >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or JPEG
-                textures. <a href="/#rig" target="_blank" rel="noopener">Rig guide</a></small
-              ><input aria-label="Character model" type="file" id="model" accept=".glb,.gltf" />
-            </section>
-            <label class="toggle">Debug overlay<input type="checkbox" id="debug" role="switch" /></label>
+              <label class="slider"
+                >Smoothing<input type="range" id="smoothing" min="0" max="100" value="35" /><output
+                  for="smoothing"
+                ></output
+              ></label>
+
+              <section id="guitar-tuning" hidden>
+                <h3>Guitar tuning</h3>
+                <label class="field"
+                  >Chord<select id="chord">
+                    <option>C</option>
+                    <option>G</option>
+                    <option>Am</option>
+                    <option>F</option>
+                  </select></label
+                >
+                <label class="toggle"
+                  >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
+                /></label>
+                <label class="slider"
+                  >Finger sensitivity<input
+                    type="range"
+                    id="strumGain"
+                    min="50"
+                    max="180"
+                    value="125" /><output for="strumGain"></output
+                ></label>
+                <small
+                  >Pinch thumb and index to change chords. Adjust sensitivity for smaller
+                  gestures.</small
+                >
+              </section>
+              <section id="mapping"><h3>Finger mapping</h3></section>
+              <section id="physics">
+                <h3>Motion tuning</h3>
+                <small
+                  >Auto adjusts hanging motion with palm tilt. Upright = Classic, tilt = Natural Swing,
+                  farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
+                >
+              </section>
+              <section id="import">
+                <h3>Import character</h3>
+                <small
+                  >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or
+                  JPEG textures. <a href="/#rig" target="_blank" rel="noopener">Rig guide</a></small
+                ><input aria-label="Character model" type="file" id="model" accept=".glb,.gltf" />
+              </section>
+              <label class="toggle"
+                >Debug overlay<input type="checkbox" id="debug" role="switch"
+              /></label>
+            </details>
           </details>
         </div>
       </aside>

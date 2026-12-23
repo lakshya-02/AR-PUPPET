@@ -24,7 +24,7 @@ async function inputs(media) {
     return []
   }
 }
-export async function openCamera(side, previous, active, restoreId) {
+export async function openCamera(side, previous, active, restoreId, portrait = false) {
   const media = navigator.mediaDevices
   const devices = previous?.devices || (await inputs(media))
   const known = previous && devices.find((d) => d.deviceId !== previous.id && direction(d) === side)
@@ -41,6 +41,7 @@ export async function openCamera(side, previous, active, restoreId) {
           ]
         : [
             restoreId && { deviceId: { exact: restoreId } },
+            portrait && { facingMode: { ideal: side } },
             preferred && { deviceId: { exact: preferred.deviceId } },
             {},
             { facingMode: { exact: side } },
@@ -52,7 +53,13 @@ export async function openCamera(side, previous, active, restoreId) {
     try {
       stream = await media.getUserMedia({
         audio: false,
-        video: { ...choice, width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+        video: {
+          ...choice,
+          width: { ideal: portrait ? 720 : 960 },
+          height: { ideal: portrait ? 960 : 720 },
+          ...(portrait ? { aspectRatio: { ideal: 0.75 } } : {}),
+          frameRate: { ideal: 30 },
+        },
       })
       if (!active()) {
         release(stream)

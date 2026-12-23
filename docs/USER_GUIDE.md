@@ -16,7 +16,7 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. The pag
 ## Play
 
 1. Choose **Launch Studio**. With the camera off, drag a dot with a mouse or touch. You can also Tab to a dot and use the arrow keys. The preview starts with one knee raised.
-2. Choose **Start camera** and allow camera access. Keep one relaxed open hand in good light with the entire wrist and all fingertips visible. Hold still for five good frames to set neutral automatically.
+2. Choose **Start camera** and allow camera access. Keep one relaxed open hand in good light with the entire wrist and all fingertips visible. Hold still for five good frames to set neutral automatically. An upright hand keeps the puppet close to the lower palm; turning the hand horizontal releases the suspension into a deeper free hang, with the strings still attached.
 3. When the status reads **Tracking hand**, spread or curl individual fingers. Move closer to enlarge the puppet, or rotate the hand in the image plane to tilt it.
 4. To re-center the motion, hold the desired open pose and choose **Calibrate pose**. The button is disabled without a usable open hand. Start a new session to clear calibration.
 5. Choose **Stop camera** to release all camera tracks, terminate the worker and restore the preview. If the stage is expanded, exit with its upper-right button or Escape first.
@@ -92,7 +92,7 @@ For example, use `LeftUpperArm` and `RightFoot`. Author each piece about its own
 - The app serves the [float16 model, version 1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) from `public/hand_landmarker.task`. Vite bundles the WebAssembly runtime and Inter font from npm. Camera frames, pose snapshots, and user-started video composition are processed in the browser. Saved sequences contain puppet controls and stage positions, not camera frames or raw hand landmarks. Video and sequence files are offered as local downloads; nothing is uploaded. Optional voice commands require a separate click and on-device speech recognition; neither microphone audio nor speech transcripts are saved or uploaded.
 - `src/tracking.js` converts landmarks to source pixels, derives a wrist-to-knuckles axis and a scale from palm width and length, and measures the tips in that frame. The filter uses elapsed time and the shortest rotation. It subtracts the calibrated pose with a radial dead zone of 0.032 palm units. The same centered cover crop is used for video and overlay.
 - `src/rig.js` solves each elbow and knee as a two-bone chain with bounded reach. Head motion also influences torso lean. `src/puppet.js` renders the model on a transparent canvas. The strings end at the rendered attachment points.
-- On detection loss the last pose holds for 150 ms and fades over 320 ms. A brief interruption blends back toward the hand. A longer loss allows the anchor to reset while hidden. Switching hand orientation across the palm plane or changing camera resolution may require a fresh open pose.
+- On detection loss the last pose holds for 150 ms on normal frame cadence (up to 320 ms at slower valid camera cadence), then fades over 320 ms. A brief interruption blends back toward the hand. A longer loss allows the anchor to reset while hidden. Switching hand orientation across the palm plane or changing camera resolution may require a fresh open pose.
 
 ## Checks
 

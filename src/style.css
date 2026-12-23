@@ -947,6 +947,17 @@ small,
   min-width: 0;
   flex-shrink: 0;
 }
+/* Explicit columns keep all advanced dropdowns aligned even when platform
+   fonts have a wider label or the sidebar reserves a scrollbar gutter. */
+#advanced > .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 66%);
+  overflow-wrap: anywhere;
+}
+#controls #advanced > .field select {
+  width: 100%;
+  margin-left: 0;
+}
 #controls details {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -968,6 +979,12 @@ small,
 }
 #controls details[open] {
   padding-bottom: 10px;
+}
+#controls #more-tools > details {
+  margin-bottom: 6px;
+}
+#controls #more-tools > details:last-child {
+  margin-bottom: 0;
 }
 #controls #advanced {
   margin-top: 0;
@@ -1141,5 +1158,29 @@ small,
   #stage.theatre:not(.clean-preview) #stage-tools {
     background: light-dark(#fff6e7, #22191c);
     backdrop-filter: none;
+  }
+}
+
+/* On portrait phones, keep live-camera actions in normal flow below the
+   image. The stage itself remains the exact tracking/export coordinate space. */
+@media (max-width: 880px) and (orientation: portrait) {
+  #stage.live:not(.expanded) {
+    height: clamp(420px, 65svh, 720px);
+  }
+  #mobile-stage-tools:not([hidden]) {
+    margin: 0 8px;
+  }
+  #mobile-stage-tools #stage-tools {
+    position: static;
+    translate: none;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  #mobile-stage-tools #hint {
+    display: none;
+  }
+  #stage.live:not(.expanded) #note {
+    bottom: 10px;
   }
 }

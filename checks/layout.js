@@ -195,6 +195,28 @@ async function check(type) {
       1,
     )
     await compactPrivacy()
+    // Real title glyphs must remain opaque independently of the glint layer,
+    // with all italic punctuation visible even on narrow phone viewports.
+    for (const width of [320, 360, 390]) {
+      await p.setViewportSize({ width, height: 844 })
+      const title = await p.evaluate(() => {
+        const parts = [...document.querySelectorAll('#intro-title .title-base')]
+        return {
+          text: parts.map((part) => part.textContent).join(' '),
+          opaque: parts.every(
+            (part) => getComputedStyle(part).webkitTextFillColor !== 'rgba(0, 0, 0, 0)',
+          ),
+          contained: parts.every((part) => {
+            const range = document.createRange()
+            range.selectNodeContents(part)
+            return [...range.getClientRects()].every((r) => r.left >= 0 && r.right <= innerWidth)
+          }),
+        }
+      })
+      assert.equal(title.text, 'What is Puppet Studio?')
+      assert.ok(title.opaque && title.contained, `hero title clips at ${width}px`)
+      await p.getByRole('heading', { name: 'What is Puppet Studio?', exact: true }).waitFor()
+    }
     const mobileCopyBox = await $('.copy').boundingBox()
     const mobileFigureBox = await $('figure').boundingBox()
     const mobileDemoBox = await $('#demo').boundingBox()
@@ -236,7 +258,9 @@ async function check(type) {
       assert.ok(await $('#assist').isHidden())
       assert.ok(await $('#preset').isHidden())
       assert.ok(await $('#calibrate').isHidden())
-      assert.ok(await $('#animation summary').isVisible())
+      assert.ok(await $('#more-tools > summary').isVisible())
+      assert.ok(await $('#animation summary').isHidden())
+      assert.ok(await $('#advanced summary').isHidden())
     }
     await inspect('studio-mobile')
     await studioControlLayout()
@@ -247,6 +271,8 @@ async function check(type) {
     await $('#theme').click()
     await inspect('solo-light')
     await studioControlLayout()
+    await $('#more-tools > summary').click()
+    assert.ok(await $('#animation summary').isVisible())
     await $('#advanced summary').click()
     assert.ok(await $('#assist').isVisible())
     assert.ok(await $('#preset').isVisible())
@@ -266,7 +292,10 @@ async function check(type) {
         (id) => document.querySelector(id).getBoundingClientRect().x,
       ),
     )
-    assert.ok(Math.max(...fields) - Math.min(...fields) < 2, 'advanced dropdowns should align')
+    assert.ok(
+      Math.max(...fields) - Math.min(...fields) < 2,
+      'advanced dropdowns should align: ' + fields.join(', '),
+    )
     assert.equal(await p.evaluate(() => localStorage.getItem('theme')), 'light')
     await $('#help').focus()
     await p.keyboard.press('Enter')

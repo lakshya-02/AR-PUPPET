@@ -165,3 +165,44 @@ test('failed explicit camera selection does not silently select a different devi
   )
   assert.deepEqual(requests, ['front'])
 })
+
+test('portrait camera prefers requested facing direction with portrait ideals; explicit device remains exact', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  t.after(() =>
+    original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator,
+  )
+  const devices = [
+    { kind: 'videoinput', deviceId: 'rear', label: 'Rear camera' },
+    { kind: 'videoinput', deviceId: 'front', label: 'Front camera' },
+  ]
+  const requests = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => devices,
+        getUserMedia: async ({ video, audio }) => {
+          requests.push({ video, audio })
+          const id = video.deviceId?.exact || (video.facingMode?.ideal === 'user' ? 'front' : 'rear')
+          const track = {
+            label: id,
+            getSettings: () => ({ deviceId: id, facingMode: id === 'front' ? 'user' : 'environment' }),
+            stop() {},
+          }
+          return { getVideoTracks: () => [track], getTracks: () => [track] }
+        },
+      },
+    },
+  })
+  const front = await openCamera('user', null, () => true, undefined, true)
+  assert.equal(front.id, 'front')
+  assert.equal(requests[0].video.facingMode.ideal, 'user')
+  assert.deepEqual(
+    [requests[0].video.width.ideal, requests[0].video.height.ideal, requests[0].video.aspectRatio.ideal],
+    [720, 960, 0.75],
+  )
+  const rear = await openCamera('environment', { ...front, devices }, () => true, 'rear', true)
+  assert.equal(rear.id, 'rear')
+  assert.equal(requests[1].video.deviceId.exact, 'rear')
+  assert.ok(requests.every((r) => r.audio === false))
+})

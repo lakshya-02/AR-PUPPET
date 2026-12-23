@@ -104,6 +104,13 @@ try {
   assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo', 'Circus'])
   assert.equal(await $('.dot:visible').count(), 5)
   assert.equal(await $('#character').inputValue(), 'Street Star')
+  assert.equal(await $('#more-tools').evaluate((details) => details.open), false)
+  for (const id of ['#animation', '#sound', '#actions', '#advanced'])
+    assert.ok(await $(id).isHidden(), `${id} must start collapsed`)
+  assert.ok(await $('#camera').isVisible())
+  assert.ok(await $('#record-video').isVisible())
+  await $('#more-tools > summary').click()
+  assert.ok(await $('#advanced summary').isVisible())
   await mode('Duo')
   assert.equal(await $('#character').inputValue(), 'Kathputli')
   await $('#players button:last-child').click()
@@ -631,6 +638,22 @@ try {
         points[8 + i * 4] = [x * 1.45, 185 - Math.abs(x) * 0.38]
       }
       points[4] = [-103, 73]
+      if (kind === 'portraitLow' || kind === 'portraitHorizontal') {
+        // Build actual stage-relative close-hand geometry, then undo the same
+        // cover projection used by the live video, independent of fake sensor size.
+        const stage = document.querySelector('#stage')
+        const video = stage.querySelector('video')
+        const w = stage.clientWidth,
+          h = stage.clientHeight
+        const vw = video.videoWidth,
+          vh = video.videoHeight
+        const ratio = Math.max(w / vw, h / vh)
+        return points.map(([x, y]) => {
+          const sx = kind === 'portraitLow' ? w * 0.52 + x * w * 0.0025 : w * 0.25 + y * w * 0.0025
+          const sy = kind === 'portraitLow' ? h * 0.88 - y * h * 0.0036 : h * 0.48 + x * h * 0.0025
+          return { x: 0.5 + (sx - w / 2) / (vw * ratio), y: 0.5 + (sy - h / 2) / (vh * ratio), z: 0 }
+        })
+      }
       const pitch = kind === 'tiltMedium' ? Math.PI / 6 : kind === 'tiltForward' ? Math.PI * 0.31 : 0
       const output = points.map(([x, y]) => ({
         x: (320 + x) / 640,
@@ -670,6 +693,8 @@ try {
   gesturePage.on('pageerror', (error) => gestureErrors.push(error.message))
   await gesturePage.goto(server.resolvedUrls.local[0] + 'studio.html')
   const g = (q) => gesturePage.locator(q)
+  assert.equal(await g('#more-tools').evaluate((details) => details.open), false)
+  await g('#more-tools > summary').click()
   const chooseMode = (name) => g('#modes').getByText(name, { exact: true }).click()
   const feed = async (kind, samples = 12) => {
     const count = await gesturePage.evaluate((kind) => {
@@ -726,7 +751,35 @@ try {
   await g('#character').selectOption('Jester')
   await feed('thumb', 10)
   assert.ok(await g('#jester-status').isHidden())
+  await gesturePage.setViewportSize({ width: 390, height: 844 })
+  await g('#character').selectOption('Street Star')
+  await feed('portraitLow', 45)
+  await gesturePage.getByText('Tracking hand', { exact: true }).waitFor()
+  const headGeometry = () =>
+    gesturePage.evaluate(() => {
+      const h = document.querySelector('#stage').clientHeight
+      const lines = [...document.querySelectorAll('#threads line')].slice(0, 5)
+      return {
+        h,
+        head: Number(lines[2].getAttribute('y2')),
+        lowestTip: Math.max(...lines.map((line) => Number(line.getAttribute('y1')))),
+        opacity: Number(lines[2].style.opacity),
+      }
+    })
+  const upright = await headGeometry()
+  assert.ok(
+    upright.opacity > 0.9 && upright.head > upright.lowestTip && upright.head < upright.h * 0.88,
+    `low wrist puppet remains visible near palm: ${JSON.stringify(upright)}`,
+  )
+  await feed('portraitHorizontal', 45)
+  await gesturePage.getByText('Auto: Loose Ragdoll', { exact: true }).waitFor()
+  const horizontal = await headGeometry()
+  assert.ok(
+    horizontal.opacity > 0.9 && horizontal.head > horizontal.lowestTip + 5,
+    `horizontal hand remains freely suspended: ${JSON.stringify(horizontal)}`,
+  )
   await g('#camera').click()
+  await g('#character').selectOption('Jester')
   await g('#specialty').click()
   assert.equal(await g('#specialty').innerText(), 'Stop demo')
   await g('#specialty').click()

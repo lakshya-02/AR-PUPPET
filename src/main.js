@@ -10,7 +10,17 @@ import { Quality } from './quality.js'
 const quality = new Quality()
 import { AudioEngine, Guitar } from './music.js'
 import { createPuppet } from './puppet.js'
-import { fingers, parts, colors, remap, project, hangFrame, controls, clamp } from './tracking.js'
+import {
+  fingers,
+  parts,
+  colors,
+  remap,
+  project,
+  hangFrame,
+  controls,
+  clamp,
+  compactPortrait,
+} from './tracking.js'
 
 import {
   characters,
@@ -876,7 +886,28 @@ function slider(input, value, suffix = '%') {
   input.value = value
   input.nextElementSibling.value = value + suffix
 }
+const portraitTools = matchMedia('(max-width: 880px) and (orientation: portrait)')
+const stageTools = $('#stage-tools')
+const stageToolsParent = stageTools.parentElement
+const stageToolsNext = stageTools.nextSibling
+function updateStageToolsPlacement() {
+  const holder = $('#mobile-stage-tools')
+  if (!holder) return
+  const external = !!session && portraitTools.matches && !stage.classList.contains('expanded')
+  const parent = external ? holder : stageToolsParent
+  if (stageTools.parentElement !== parent) {
+    const focused = stageTools.contains(document.activeElement) ? document.activeElement : null
+    if (external) {
+      holder.hidden = false
+      holder.append(stageTools)
+    } else stageToolsParent.insertBefore(stageTools, stageToolsNext)
+    focused?.focus({ preventScroll: true })
+  }
+  holder.hidden = !external
+}
+portraitTools.addEventListener('change', updateStageToolsPlacement)
 function refresh() {
+  updateStageToolsPlacement()
   const active = selected()
   selects.forEach((select, i) => (select.value = active.mapping[i]))
   for (const p of players) {
@@ -997,6 +1028,7 @@ if (!('commandForElement' in HTMLButtonElement.prototype))
 const expand = $('#expand')
 expand.onclick = () => {
   const full = stage.classList.toggle('expanded')
+  updateStageToolsPlacement()
   $('header').inert = full
   expand.title = full ? 'Exit expanded stage' : 'Expand stage'
   expand.setAttribute('aria-label', expand.title)
@@ -1137,6 +1169,7 @@ function disconnect() {
   flip.hidden = true
   session?.dispose?.()
   session = null
+  updateStageToolsPlacement()
   release(video.srcObject)
   video.srcObject = null
   stage.classList.remove('tracked')
@@ -1197,8 +1230,8 @@ function onHands(hands, sourceWidth, sourceHeight) {
   stage.classList.toggle('tracked', count > 0)
   updateCalibration()
   const hand = selected().hand
-  const trackingLabel = (p) =>
-    p.frame?.fit < 0.9 && !p.animation.active ? 'Raise hand for room' : 'Tracking'
+  const needsRoom = (p) => p.frame?.fit < 0.25 && p.frame?.hangDepth > 0.55 && !p.animation.active
+  const trackingLabel = (p) => (needsRoom(p) ? 'Raise hand for room' : 'Tracking')
   const text = stageCast.duo
     ? stageCast.cast
         .map(
@@ -1209,7 +1242,7 @@ function onHands(hands, sourceWidth, sourceHeight) {
         )
         .join('   ')
     : count
-      ? selected().frame?.fit < 0.9 && !selected().animation.active
+      ? needsRoom(selected())
         ? 'Raise hand for room'
         : 'Tracking hand'
       : hand.neutral
@@ -1244,6 +1277,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
       previous,
       () => session === current,
       recovering?.id || deviceId || (!previous ? preferredDeviceId : undefined),
+      portraitTools.matches || compactPortrait(stage.clientWidth, stage.clientHeight),
     )
     if (!result) return
     const { stream } = result

@@ -307,8 +307,10 @@ test('upright and sideways hands support a closer character without shortening t
   }
   const normal = hangFrame(source, 800, 600)
   const sideways = hangFrame({ ...source, angle: Math.PI / 2 }, 800, 600)
-  assert.ok(normal.y + 3.9 * normal.scale < source.y - 100, 'head clears the upright wrist')
-  assert.ok(sideways.y + 3.9 * sideways.scale < source.y - 20, 'sideways palm also has clearance')
+  assert.ok(normal.y + 3.9 * normal.scale > source.y - 45, 'head stays near lower palm while upright')
+  assert.ok(normal.y + 3.9 * normal.scale < Math.min(...source.markers.map((p) => p.y)))
+  assert.ok(sideways.y + 3.9 * sideways.scale < source.y - 20, 'sideways palm uses freefall clearance')
+  assert.ok(normal.y + 3.9 * normal.scale > sideways.y + 3.9 * sideways.scale + 20)
   assert.deepEqual(normal.markers, source.markers)
   let previous = normal
   for (let n = 1; n <= 180; n++) {
@@ -322,7 +324,7 @@ test('upright and sideways hands support a closer character without shortening t
   assert.ok(low.y - 3.6 * low.scale >= 15 - 1e-6, 'low hand fits the whole doll')
 })
 
-test('large upright hand close to the camera keeps the whole doll below the wrist and inside the stage', () => {
+test('large upright hand close to the camera keeps the doll near lower palm and clear of the fingertips', () => {
   const close = {
     x: 836,
     y: 339,
@@ -341,7 +343,8 @@ test('large upright hand close to the camera keeps the whole doll below the wris
   assert.deepEqual(frame.markers, close.markers)
   const top = frame.y + 3.9 * frame.scale
   const wrist = close.y - close.scale * 0.58 * Math.cos(close.angle)
-  assert.ok(top < wrist - 15, `head should be below the wrist, got ${top}`)
+  assert.ok(top > wrist + 40, `head should be close to the palm, got ${top}`)
+  assert.ok(top < Math.min(...close.markers.map((p) => p.y)) - 6)
   assert.ok(frame.y - 3.4 * frame.scale >= 8, 'feet must not extend below the stage')
   assert.ok(frame.scale > 10 && frame.fit === 1, 'close hand still has a visibly sized puppet')
 })
@@ -377,7 +380,7 @@ test('upright hands use the compact approved pose while tilted hands extend susp
 })
 
 // Reproduce a close camera hand whose wrist is nearly at the stage bottom.
-test('real-scale close and rotated palms never force the doll into the hand', () => {
+test('real-scale close and rotated palms keep fingertips clear and horizontal freefall below hand', () => {
   const width = 1104,
     height = 616
   for (const mirror of [false, true]) {
@@ -401,7 +404,11 @@ test('real-scale close and rotated palms never force the doll into the hand', ()
         const input = shift(bottom - min)
         const frame = hangFrame(input, width, height)
         assert.deepEqual(frame.markers, input.markers)
-        if (frame.fit > 0) assert.ok(frame.y + 3.9 * frame.scale < bottom - 10)
+        if (frame.fit > 0) {
+          const top = frame.y + 3.9 * frame.scale
+          assert.ok(top < Math.min(...input.markers.map((p) => p.y)) - 5)
+          if (angle !== 0) assert.ok(top < bottom - 10)
+        }
         if (previous) {
           assert.ok(Math.abs(frame.y - previous.y) < 2)
           assert.ok(Math.abs(frame.scale - previous.scale) < 1)
@@ -409,7 +416,7 @@ test('real-scale close and rotated palms never force the doll into the hand', ()
         }
         previous = frame
       }
-      assert.equal(previous.fit, 0)
+      if (angle !== 0) assert.equal(previous.fit, 0)
     }
   }
 })
@@ -441,4 +448,86 @@ test('palm depth yields calibrated forward tilt independent of fingertip curls a
   const noDepth = read(hand(0, Math.PI / 2))
   assert.equal(noDepth.pitch, null)
   assert.equal(orientationAmount(noDepth, tracker.neutralOrientation), 1)
+})
+
+test('portrait palm-size validation is equivalent for the same pixels in landscape and portrait', () => {
+  // A plausible 36px long palm at the same source-pixel scale.
+  const original = hand(0, 0, 36 / 92)
+  const pixels = original.map((p) => ({ x: p.x * 640, y: p.y * 480 }))
+  const source = (width, height) => pixels.map((p) => ({ x: p.x / width, y: p.y / height }))
+  assert.ok(measure(source(960, 720), 960, 720))
+  assert.ok(measure(source(720, 960), 720, 960))
+  const tiny = hand(0, 0, 15 / 92).map((p) => ({ x: (p.x * 640) / 720, y: (p.y * 480) / 960 }))
+  assert.equal(measure(tiny, 720, 960), null)
+})
+
+test('slow mobile inference keeps valid tracking opaque but true loss remains bounded', () => {
+  const tracker = new Tracker()
+  const pose = read(hand())
+  for (let i = 0; i < 6; i++) {
+    tracker.update(pose, i * 200, 0.35)
+    if (i > 0) {
+      assert.equal(tracker.opacity(i * 200 + 190), 1)
+      assert.equal(tracker.recovering, false)
+    }
+  }
+  assert.ok(tracker.neutral)
+  assert.equal(tracker.visibilityHold, 320)
+  tracker.update(null, 1200, 0.35)
+  assert.equal(tracker.tracking, false)
+  assert.ok(tracker.opacity(1400) < 1)
+  assert.equal(tracker.opacity(1640), 0)
+  tracker.update(pose, 1800, 0.35)
+  assert.equal(tracker.opacity(1800), 1)
+})
+
+test('close rear-camera portrait wrist near the bottom still reveals the upright doll; horizontal freefall respects room', () => {
+  for (const [width, height] of [
+    [390, 420],
+    [360, 540],
+    [1105, 616],
+  ]) {
+    const source = {
+      x: width * 0.53,
+      y: height * 0.38,
+      scale: height * 0.32,
+      angle: 0,
+      side: 1,
+      palm: [
+        { x: width * 0.53, y: height * 0.12 },
+        ...[0.4, 0.48, 0.56, 0.64].map((x) => ({ x: width * x, y: height * 0.56 })),
+      ],
+      markers: [
+        { x: width * 0.25, y: height * 0.6 },
+        ...[0.4, 0.48, 0.56, 0.64].map((x) => ({ x: width * x, y: height * 0.76 })),
+      ],
+    }
+    const upright = hangFrame(source, width, height)
+    const top = upright.y + 3.9 * upright.scale
+    assert.equal(upright.fit, 1, 'upright close palm remains fully visible')
+    assert.ok(
+      top > source.palm[0].y + height * 0.08,
+      'controlled top is above wrist and near lower palm',
+    )
+    assert.ok(top < Math.min(...source.markers.map((p) => p.y)) - 5)
+    assert.ok(upright.y - 3.6 * upright.scale > 0)
+    assert.deepEqual(upright.markers, source.markers)
+    const horizontal = {
+      ...source,
+      angle: Math.PI / 2,
+      palm: source.palm.map((p, i) => ({ ...p, y: height * (0.3 + i * 0.008) })),
+      markers: source.markers.map((p, i) => ({ ...p, y: height * (0.31 + i * 0.008) })),
+    }
+    const drop = hangFrame(horizontal, width, height)
+    assert.ok(drop.y + 3.9 * drop.scale < Math.min(...horizontal.palm.map((p) => p.y)) - 5)
+    assert.ok(drop.hangDepth === 1)
+    assert.deepEqual(drop.markers, horizontal.markers)
+    let previous = hangFrame(source, width, height, 0)
+    for (let i = 1; i <= 100; i++) {
+      const frame = hangFrame(source, width, height, i / 100)
+      assert.ok(Math.abs(frame.y - previous.y) < height * 0.03)
+      assert.ok(Math.abs(frame.scale - previous.scale) < 1)
+      previous = frame
+    }
+  }
 })

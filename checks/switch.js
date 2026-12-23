@@ -19,9 +19,21 @@ try {
     const capture = media.getUserMedia.bind(media)
     window.streams = []
     window.overlap = false
+    window.cameraConstraints = []
+    window.recordingChunks = 0
+    const NativeRecorder = window.MediaRecorder
+    window.MediaRecorder = class extends NativeRecorder {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('dataavailable', (event) => {
+          if (event.data.size) window.recordingChunks++
+        })
+      }
+    }
     media.enumerateDevices = async () =>
       ['Front', 'Rear'].map((label) => ({ kind: 'videoinput', label, deviceId: label }))
     media.getUserMedia = async ({ video, audio }) => {
+      window.cameraConstraints.push(video)
       if (audio !== false || window.streams.some((s) => s.active)) window.overlap = true
       const rear = video.deviceId?.exact === 'Rear' || video.facingMode?.exact === 'environment'
       if (window.fail && rear) throw new DOMException('busy', 'NotReadableError')
@@ -46,6 +58,9 @@ try {
   await p.goto((process.env.STUDIO_ORIGIN || server.resolvedUrls.local[0]) + 'studio.html')
   const $ = (q) => p.locator(q)
   await $('#modes').getByText('Circus').click()
+  assert.equal(await $('#more-tools').evaluate((details) => details.open), false)
+  assert.ok(await $('#advanced').isHidden())
+  await $('#more-tools > summary').click()
   await $('#advanced summary').click()
   await $('#assist').selectOption('Dance')
   await $('#preset').selectOption('Classic Wooden Marionette')
@@ -57,6 +72,26 @@ try {
   assert.ok(await mirrored())
   await p.waitForFunction(() => !document.querySelector('#camera-source').hidden)
   assert.equal(await $('#camera-source').inputValue(), 'Front')
+  const requested = await p.evaluate(() => window.cameraConstraints[0])
+  assert.equal(requested.width.ideal, 720)
+  assert.equal(requested.height.ideal, 960)
+  assert.equal(requested.aspectRatio.ideal, 0.75)
+  const toolbarParent = () => $('#stage-tools').evaluate((tools) => tools.parentElement.id)
+  assert.equal(await toolbarParent(), 'mobile-stage-tools')
+  const stageBounds = await $('#stage').boundingBox()
+  const toolsBounds = await $('#stage-tools').boundingBox()
+  assert.ok(toolsBounds.y >= stageBounds.y + stageBounds.height - 1)
+  await $('#expand').click()
+  assert.equal(await toolbarParent(), 'stage')
+  await $('#clean-preview').click()
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
+  await $('#expand').click()
+  assert.equal(await toolbarParent(), 'mobile-stage-tools')
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
+  assert.ok(await $('#expand').isHidden())
+  await $('#clean-preview').click()
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
+  assert.ok(await $('#expand').isVisible())
   await p.evaluate(() => {
     window.holdNextCapture = true
   })
@@ -107,7 +142,13 @@ try {
   await $('#flip').click()
   await p.getByText(/Restored the previous/).waitFor()
   assert.ok(await mirrored())
+  await $('#record-video').click()
+  await p.waitForFunction(() => window.recordingChunks > 0)
   await $('#camera').click()
+  await $('#download-recording').waitFor()
+  assert.equal(await toolbarParent(), 'stage')
+  assert.equal(await $('#record-video').innerText(), 'Record video')
+  assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
   assert.ok(
     await p.evaluate(
       () => !window.overlap && window.streams.length === 6 && window.streams.every((s) => !s.active),

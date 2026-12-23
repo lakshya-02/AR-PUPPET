@@ -5,6 +5,7 @@ const tips = [4, 8, 12, 16, 20]
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const mix = (a, b, t) => a + (b - a) * t
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+export const compactPortrait = (width, height) => width < 600 && height >= width * 0.85
 
 export function remap(mapping, finger, part) {
   const next = [...mapping]
@@ -25,7 +26,11 @@ export function measure(landmarks, width, height) {
     dy = mean('y') - wrist.y
   const length = Math.hypot(dx, dy),
     breadth = distance(p[5], p[17])
-  if (length < height * 0.045 || breadth < length * 0.28 || breadth > length * 2.4) return null
+  // Use the shorter sensor dimension so portrait frames do not require a
+  // physically larger palm than landscape frames. The model confidence and
+  // shape checks remain unchanged.
+  if (length < Math.min(width, height) * 0.045 || breadth < length * 0.28 || breadth > length * 2.4)
+    return null
 
   const x = wrist.x + dx * 0.56,
     y = wrist.y + dy * 0.56
@@ -82,16 +87,29 @@ export function hangAmount(angle) {
 // The hand is the control bar, not the body anchor. Keep its projected fingertips
 // untouched and suspend an upright marionette beneath the lowest part of the hand.
 export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
-  // The projected wrist, knuckles and fingertips form the physical support.
-  // A small palm-edge allowance covers flesh beyond the landmark centers.
-  const support =
+  const compact = compactPortrait(width, height)
+  const hanging = clamp(depth, 0, 1)
+  const tips = hand.markers.map((tip) => tip.y)
+  const wrist = hand.palm?.[0]
+  const lowerPalm =
+    hand.palm?.length >= 5
+      ? mix(wrist.y, hand.palm.slice(1).reduce((sum, pt) => sum + pt.y, 0) / 4, 0.38)
+      : hand.y - hand.scale * 0.12 * Math.max(0, Math.cos(hand.angle))
+  // Upright, the palm is the puppet handle: stay near its lower portion
+  // while keeping all five fingertips above the head. At horizontal tilt,
+  // transition to the entire hand's lower envelope, allowing a free hang.
+  const controlSupport = Math.min(lowerPalm, ...tips)
+  const freeSupport =
     Math.min(
       ...(hand.palm || [{ y: hand.y - hand.scale * 0.58 * Math.max(0, Math.cos(hand.angle)) }]).map(
         (pt) => pt.y,
       ),
-      ...hand.markers.map((tip) => tip.y),
-    ) - clamp(hand.scale * 0.075, 5, 18)
-  const gap = clamp(hand.scale * 0.065, 10, 18)
+      ...tips,
+    ) - (compact ? clamp(hand.scale * 0.065, 5, 14) : clamp(hand.scale * 0.075, 5, 18))
+  const support = mix(controlSupport, freeSupport, hanging)
+  const controlGap = compact ? clamp(hand.scale * 0.035, 6, 10) : clamp(hand.scale * 0.045, 8, 13)
+  const freeGap = compact ? clamp(hand.scale * 0.045, 7, 12) : clamp(hand.scale * 0.065, 10, 18)
+  const gap = mix(controlGap, freeGap, hanging)
   const headClearance = 3.9
   const footClearance = 3.6
   const margin = clamp(height * 0.025, 8, 16)
@@ -101,11 +119,12 @@ export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
   // Near the bottom the spare room first constrains the drop, then the character
   // shrinks and fades, rather than jumping upward onto the user's hand.
   const compactTop = support - gap
-  const desiredDrop = clamp(hand.scale * 0.24, 12, 45) * clamp(depth, 0, 1)
+  const desiredDrop =
+    (compact ? clamp(hand.scale * 0.14, 7, 24) : clamp(hand.scale * 0.24, 12, 45)) * clamp(depth, 0, 1)
   const extraRoom = Math.max(0, compactTop - margin - fullHeight * Math.min(normalSize, 10))
-  const headTop = compactTop - Math.min(desiredDrop, extraRoom)
+  const headTop = Math.min(height - margin, compactTop - Math.min(desiredDrop, extraRoom))
   const scale = clamp((headTop - margin) / fullHeight, 0.1, normalSize)
-  const fit = clamp((scale - 2) / 8, 0, 1)
+  const fit = compact ? clamp((scale - 1.5) / 4.5, 0, 1) : clamp((scale - 2) / 8, 0, 1)
   const horizontalClearance = Math.min(width / 2, 2.8 * scale + 8)
   return {
     ...hand,
@@ -113,6 +132,7 @@ export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
     y: margin + footClearance * scale + Math.max(0, headTop - margin - fullHeight * scale),
     scale,
     fit,
+    hangDepth: hanging,
     // A suspended doll can sway with palm roll but gravity keeps it upright,
     // even when the user points their fingertips downward.
     angle: Math.sin(hand.angle) * 0.35,
@@ -139,9 +159,14 @@ export class Tracker {
   stable = 0
   tracking = false
   recovering = false
+  sampleInterval = null
+
+  get visibilityHold() {
+    return clamp((this.sampleInterval ?? 0) * 1.6, 150, 320)
+  }
 
   opacity(now) {
-    return clamp(1 - (now - this.lastSeen - 150) / 320, 0, 1)
+    return clamp(1 - (now - this.lastSeen - this.visibilityHold) / 320, 0, 1)
   }
 
   calibrate() {
@@ -154,6 +179,12 @@ export class Tracker {
   update(next, now, smoothing) {
     const prev = this.pose
     const switched = prev && next && next.side !== prev.side
+    const interval = now - this.lastSeen
+    // Learn only consecutive valid observations; a real disappearance or a
+    // long pause must not inflate the grace period.
+    if (this.tracking && next && !switched && interval > 0 && interval <= 320)
+      this.sampleInterval =
+        this.sampleInterval === null ? interval : mix(this.sampleInterval, interval, 0.3)
     const expired = this.opacity(now) === 0
     if (!next || (switched && !expired)) {
       this.tracking = false
@@ -164,13 +195,14 @@ export class Tracker {
       if (switched) {
         this.neutral = null
         this.neutralOrientation = null
+        this.sampleInterval = null
       }
       this.stable = 0
       this.recovering = false
       this.pose = next
     } else {
-      if (!this.tracking || now - this.lastSeen > 150) this.recovering = true
-      const dt = clamp(now - this.lastSeen, 1, 50)
+      if (!this.tracking || now - this.lastSeen > this.visibilityHold) this.recovering = true
+      const dt = clamp(now - this.lastSeen, 1, this.recovering ? 50 : 100)
       const tau = this.recovering ? 95 : 6 + smoothing * 85
       const t = 1 - Math.exp(-dt / tau)
       const delta = next.angle - prev.angle

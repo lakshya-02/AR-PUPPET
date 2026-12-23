@@ -61,32 +61,61 @@ em::after {
   content: '';
   transform: rotate(-2deg);
 }
-/* A brief, local CSS-only silver sweep keeps the original title colours. */
+/* The original opaque glyphs always remain visible. Only a decorative,
+   aria-hidden copy receives the clipped gradient, so a browser's clipping
+   quirks cannot erase italic letters or punctuation from the real title. */
+.title-sheen {
+  display: inline-grid;
+  grid-template-areas: 'title';
+  max-width: 100%;
+}
+h2.title-sheen {
+  display: grid;
+}
+.title-base,
+.title-glint {
+  grid-area: title;
+}
+.title-glint {
+  display: none;
+}
 @supports (background-clip: text) and (color: light-dark(white, black)) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .title-sheen {
-      --title-highlight: light-dark(#4c5865, #bfc8d3);
+    .title-glint {
+      --title-highlight: light-dark(#657184, #aebbc9);
+      display: block;
       background-image: linear-gradient(
         110deg,
-        currentColor 40%,
+        transparent 37%,
         var(--title-highlight) 50%,
-        currentColor 60%
+        transparent 63%
       );
       background-size: 300% 100%;
       background-position: 100% 0;
       background-clip: text;
+      color: transparent;
       -webkit-text-fill-color: transparent;
+      pointer-events: none;
+      user-select: none;
       transition: background-position 1.6s ease-in-out;
-      animation: title-sheen 1.8s ease-in-out 0.3s;
+      animation: title-sheen 2.1s ease-in-out 0.2s 2;
     }
-    em.title-sheen {
-      --title-highlight: light-dark(#344d69, #ffb6ba);
+    em .title-glint {
+      --title-highlight: light-dark(#476482, #ffe2e7);
     }
-    h1:hover .title-sheen,
-    #demo h2:hover,
-    .disclosure summary:hover h2,
-    .disclosure summary:focus-visible h2 {
+    h1:hover .title-glint,
+    #demo h2:hover .title-glint,
+    .disclosure summary:hover .title-glint,
+    .disclosure summary:focus-visible .title-glint {
       background-position: 0 0;
+    }
+    /* Let touch users see the effect as below-the-fold headings enter view. */
+    @supports (animation-timeline: view()) {
+      h2 .title-glint {
+        animation: title-sheen auto linear both;
+        animation-timeline: view(block);
+        animation-range: entry 0% cover 38%;
+      }
     }
   }
   @keyframes title-sheen {
@@ -396,7 +425,7 @@ footer a {
     width: 30px;
   }
   .poster {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 38px;
     align-items: stretch;
     min-height: 0;
@@ -404,8 +433,24 @@ footer a {
   }
   h1 {
     max-width: none;
-    font-size: clamp(36px, 9.2vw, 54px);
+    min-width: 0;
+    font-size: clamp(2rem, 9.2vw, 3.375rem);
+    line-height: 1.08;
+    letter-spacing: -0.065em;
+    overflow-wrap: anywhere;
   }
+  /* Separate the red title line without fragmenting its opaque italic words.
+     At larger text sizes the individual words can wrap naturally. */
+  h1 > .title-sheen,
+  h1 > em {
+    display: inline-grid;
+    width: fit-content;
+    max-width: 100%;
+  }
+  h1 > em {
+    display: block;
+  }
+
   .copy p {
     margin: 18px 0 22px;
     font-size: 16px;
