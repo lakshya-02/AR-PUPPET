@@ -80,7 +80,7 @@ try {
   await p.click('#launch')
   await p.waitForFunction(() => window.times.length)
   console.log('studio', await p.evaluate(() => times[0]))
-  await p.getByText('Theatre', { exact: true }).click()
+  await p.getByText('Circus', { exact: true }).click()
   for (let i = 0; i < 4; i++) {
     await p.click('#cues button:first-child')
     await p.waitForTimeout(220)

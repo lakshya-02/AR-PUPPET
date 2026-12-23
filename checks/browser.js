@@ -31,6 +31,29 @@ try {
     assert.equal(new URL(request.url()).origin, new URL(server.resolvedUrls.local[0]).origin),
   )
   await page.addInitScript(() => {
+    window.voiceMicStarts = 0
+    class FakeRecognition {
+      static async available() {
+        return 'available'
+      }
+      static async install() {
+        return true
+      }
+      get processLocally() {
+        return this.local
+      }
+      set processLocally(value) {
+        this.local = value
+      }
+      start() {
+        window.voiceMicStarts++
+        window.fakeSpeech = this
+      }
+      abort() {
+        this.aborted = true
+      }
+    }
+    Object.defineProperty(window, 'SpeechRecognition', { value: FakeRecognition, configurable: true })
     const create = AudioContext.prototype.createBufferSource
     window.sounded = 0
     AudioContext.prototype.createBufferSource = function () {
@@ -48,6 +71,7 @@ try {
   const mode = (name) => page.locator('#modes').getByText(name, { exact: true }).click()
   const response = await page.goto(server.resolvedUrls.local[0])
   const policy = response.headers()['content-security-policy']
+  assert.match(response.headers()['permissions-policy'], /microphone=\(\)/)
   assert.match(policy, /frame-ancestors 'none'/)
   assert.match(policy, /connect-src 'self' data: blob:;/)
   let workerPolicy
@@ -62,10 +86,65 @@ try {
     ),
     false,
   )
+  const studioResponse = page.waitForResponse((r) => r.url().endsWith('/studio.html'))
   await $('#launch').click()
+  assert.match((await studioResponse).headers()['permissions-policy'], /microphone=\(self\)/)
   await page.waitForLoadState('networkidle')
   assert.equal(await page.title(), 'Puppet Studio')
+  assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo', 'Circus'])
   assert.equal(await $('.dot:visible').count(), 5)
+  assert.equal(await $('#character').inputValue(), 'Street Star')
+  await mode('Duo')
+  assert.equal(await $('#character').inputValue(), 'Kathputli')
+  await $('#players button:last-child').click()
+  assert.equal(await $('#character').inputValue(), 'Folk Dancer')
+  await $('#players button:first-child').click()
+  await $('#character').selectOption('Jester')
+  await mode('Circus')
+  assert.equal(await $('#character').inputValue(), 'Jester')
+  assert.equal(await $('.dot:visible').count(), 5)
+  assert.ok(await $('#players').isHidden())
+  assert.equal(await $('#specialty').innerText(), 'Stop juggling')
+  await $('#specialty').click()
+  assert.equal(await $('#specialty').innerText(), 'Juggle')
+  await $('#character').selectOption('Robot')
+  await mode('Music')
+  assert.equal(await $('#character').inputValue(), 'Guitarist')
+  assert.ok(await $('#character').isDisabled())
+  assert.equal(await $('.dot:visible').count(), 5)
+  assert.ok(await $('#players').isHidden())
+  assert.equal(await $('#partnerRow').count(), 0)
+  await mode('Duo')
+  assert.equal(await $('#character').inputValue(), 'Jester')
+  await mode('Circus')
+  assert.equal(await $('#character').inputValue(), 'Robot')
+  await mode('Solo')
+  assert.equal(await $('#character').inputValue(), 'Street Star')
+  await $('#reset').click()
+  await $('#actions summary').click()
+  await $('#voice-cue').click()
+  assert.equal(await page.evaluate(() => window.voiceMicStarts), 1)
+  await page.evaluate(() =>
+    window.fakeSpeech.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: 'jump' }], { isFinal: true })],
+    }),
+  )
+  assert.match(await $('#voice-status').innerText(), /Jump cue recognized/)
+  assert.equal(await page.evaluate(() => window.fakeSpeech.aborted), true)
+  await $('#voice-cue').click()
+  await mode('Duo')
+  assert.equal(await page.evaluate(() => window.fakeSpeech.aborted), true)
+  await mode('Solo')
+  await $('#voice-cue').click()
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  assert.equal(await page.evaluate(() => window.fakeSpeech.aborted), true)
+  if (await $('#actions').evaluate((detail) => detail.open)) await $('#actions summary').click()
   for (const [width, height] of [
     [320, 640],
     [390, 844],
@@ -98,6 +177,29 @@ try {
   await $('#showMarkers').click()
   assert.equal(await $('.dot:visible').count(), 0)
   await $('#reset').click()
+  assert.ok(await $('#specialty').isHidden())
+  await $('#character').selectOption('Jester')
+  assert.equal(await $('#specialty').innerText(), 'Juggle')
+  await $('#specialty').click()
+  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'true')
+  const firstJuggleFrame = await $('canvas').screenshot()
+  await page.waitForTimeout(250)
+  assert.notDeepEqual(await $('canvas').screenshot(), firstJuggleFrame)
+  await $('#specialty').click()
+  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await $('#specialty').click()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await $('#character').selectOption('Robot')
+  assert.equal(await $('#specialty').innerText(), 'Robot dance')
+  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
+  await $('#specialty').click()
+  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'true')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await mode('Duo')
+  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
+  await $('#reset').click()
+  assert.ok(await $('#specialty').isHidden())
   await $('#clean-preview').click()
   assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
   assert.ok(await $('#threads').isHidden())
@@ -169,11 +271,13 @@ try {
   await $('#load-sequence').setInputFiles(sequencePath)
   await page.getByText('Sequence loaded. Select a pose or press Play.').waitFor()
   assert.equal(await $('#keyframes li').count(), 2)
-  await mode('Theatre')
+  await mode('Duo')
+  if (!(await $('#actions').evaluate((detail) => detail.open))) await $('#actions summary').click()
   await $('#sync').click()
   assert.equal(await $('#assist').inputValue(), 'Dance')
-  assert.ok(await $('#drapes').isVisible())
   await $('#sync').click()
+  await mode('Circus')
+  assert.ok(await $('#drapes').isVisible())
   await mode('Music')
   assert.equal(await $('#character').inputValue(), 'Guitarist')
   await $('#play button').first().click()
@@ -297,9 +401,10 @@ try {
   assert.equal(await $('#download-recording').getAttribute('href'), savedTake)
   assert.ok(await $('#download-recording').isVisible())
   assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
-  // Clean Theatre keeps scenery; leaving the tab finalizes the recording instead of leaving it active.
-  await mode('Theatre')
+  // Clean Circus keeps scenery; leaving the tab finalizes the recording instead of leaving it active.
+  await mode('Circus')
   await $('#record-video').click()
+  assert.ok(await $('#voice-cue').isDisabled())
   await page.waitForTimeout(1100)
   assert.ok(await $('#drapes').isVisible())
   assert.ok(await $('#boards').isVisible())
@@ -328,11 +433,11 @@ try {
   )
   assert.ok(
     theatre.curtain[0] > theatre.curtain[1] + 20,
-    'Theatre recording should include red side curtains',
+    'Circus recording should include red side curtains',
   )
   assert.ok(
     theatre.floor[0] > theatre.floor[2] + 55,
-    'Theatre recording should include the warm wooden stage',
+    'Circus recording should include the warm wooden stage',
   )
   await mode('Solo')
   await page.context().grantPermissions([])
@@ -340,7 +445,6 @@ try {
   await page.getByText(/Camera permission denied/).waitFor()
   assert.equal(await page.evaluate(() => window.audio.state), 'closed')
   await mode('Duo')
-  await mode('Music')
   await page.context().grantPermissions(['camera'])
   await $('#players button:last-child').click()
   await $('#assist').selectOption('Dance')
@@ -378,6 +482,8 @@ try {
   }
   const track = await page.evaluateHandle(() => document.querySelector('video').srcObject.getTracks()[0])
   await mode('Music')
+  assert.equal(await $('.dot:visible').count(), 5)
+  assert.ok(await $('#players').isHidden())
   await $('#play button').nth(1).click()
   const beforeCameraTake = await $('#download-recording').getAttribute('href')
   await $('#record-video').click()

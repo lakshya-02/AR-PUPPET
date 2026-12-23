@@ -93,8 +93,7 @@ add a backend.
 - Add a browser-native recording compositor and `MediaRecorder` export with
   explicit unsupported-browser and recording-error states.
 - Confirm the encoded output is a real playable video and contains no editor
-  overlays. Camera and synthesized music remain local; microphone access is
-  never requested.
+  overlays. Camera and synthesized music remain local; recording never requests microphone access. Optional on-device voice cues are separate and unavailable during recording.
 
 ### 2. Structured pose snapshots
 

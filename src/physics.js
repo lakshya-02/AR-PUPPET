@@ -1,4 +1,4 @@
-import { clamp } from './tracking.js'
+import { clamp, hangAmount } from './tracking.js'
 
 export const ranges = {
   intensity: ['Physics intensity', 0, 100],
@@ -35,6 +35,42 @@ export class Springs {
   anchorTravel = { x: 0, y: 0, angle: 0 }
   suspensionAngle = 0
   suspensionVelocity = 0
+  hangingDepth = null
+  hangingVelocity = 0
+  hangingTime = null
+  hangingCarry = 0
+
+  // A separate bounded vertical mode extends the virtual strings with gravity-like
+  // fall/settling and retracts when the hand returns upright. Each actor owns its
+  // own state and uses the same fixed 120Hz timestep as the limb springs.
+  hangDepth(angle, now, tracked = true) {
+    const target = hangAmount(angle)
+    if (this.hangingDepth === null) this.hangingDepth = target
+    if (!tracked) {
+      this.hangingTime = null
+      this.hangingVelocity = this.hangingCarry = 0
+      return this.hangingDepth
+    }
+    const elapsed = this.hangingTime === null ? 0 : (now - this.hangingTime) / 1000
+    this.hangingTime = now
+    if (elapsed < 0 || elapsed > 0.15) {
+      this.hangingVelocity = this.hangingCarry = 0
+      return this.hangingDepth
+    }
+    this.hangingCarry += clamp(elapsed, 0, 0.0667)
+    while (this.hangingCarry + 1e-10 >= step) {
+      this.hangingCarry = Math.max(0, this.hangingCarry - step)
+      this.hangingVelocity = clamp(
+        this.hangingVelocity + ((target - this.hangingDepth) * 121 - this.hangingVelocity * 18) * step,
+        -5,
+        5,
+      )
+      const next = this.hangingDepth + this.hangingVelocity * step
+      this.hangingDepth = clamp(next, 0, 1)
+      if (next !== this.hangingDepth) this.hangingVelocity = 0
+    }
+    return this.hangingDepth
+  }
 
   resetSuspension() {
     this.frame = null

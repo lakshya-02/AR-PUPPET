@@ -144,3 +144,35 @@ test('wrist rotation takes the shortest angular path and discontinuities clear p
   assert.equal(sim.suspensionAngle, 0)
   assert.equal(sim.suspensionVelocity, 0)
 })
+
+test('hanging depth falls and settles independently at fixed simulation rates', () => {
+  const traces = [30, 60, 120, 144].map((rate) => {
+    const sim = new Springs()
+    const other = new Springs()
+    const samples = []
+    for (let i = 0; i <= rate * 4; i++) {
+      const t = i / rate
+      const angle = t < 1 || t >= 2.5 ? 0 : Math.PI / 2
+      const depth = sim.hangDepth(angle, t * 1000, true)
+      assert.ok(depth >= 0 && depth <= 1)
+      assert.equal(other.hangDepth(0, t * 1000, true), 0)
+      if (i === rate) assert.ok(depth < 0.2, 'tilt starts a drop instead of snapping')
+      if (i === rate * 2) assert.ok(depth > 0.95, 'tilted pose reaches full suspension')
+      if (i === rate * 3) samples.push(depth)
+    }
+    assert.ok(sim.hangingDepth < 0.01, 'upright pose returns and settles')
+    return samples[0]
+  })
+  assert.ok(Math.max(...traces) - Math.min(...traces) < 0.025, traces.join(', '))
+})
+
+test('tracking interruption stops depth velocity without snapping on recovery', () => {
+  const sim = new Springs()
+  sim.hangDepth(0, 0, true)
+  sim.hangDepth(Math.PI / 2, 33, true)
+  const during = sim.hangDepth(Math.PI / 2, 66, true)
+  assert.ok(during > 0 && during < 1)
+  assert.equal(sim.hangDepth(0, 70, false), during)
+  assert.equal(sim.hangDepth(Math.PI, 500, true), during)
+  assert.ok(sim.hangDepth(Math.PI, 516, true) > during)
+})

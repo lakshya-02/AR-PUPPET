@@ -15,8 +15,8 @@ The concept video contains generated imagery. Try the live studio to see the act
 ## What you can do
 
 - Control six original 3D characters using one or two hands, with spring-driven motion and inverse kinematics.
-- Use Solo, Duo, Theatre or Music mode with stage lighting, gestures and synthesized guitar.
-- Capture and edit pose keyframes, export sequences as JSON, and record videos without the editor controls. Camera frames are processed locally; no microphone is requested.
+- Use Solo, Music, Duo or Circus mode with stage lighting, gestures and synthesized guitar.
+- Capture and edit pose keyframes, export sequences as JSON, and record videos without the editor controls. Camera frames are processed locally. Optional English voice cues require an explicit click and on-device speech recognition; microphone audio is not recorded.
 
 ## Run locally
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Scene } from 'three'
 import { buildActor } from '../src/puppet.js'
 import { hangFrame } from '../src/tracking.js'
-import { characters, cue, perform, recognize } from '../src/performance.js'
+import { characters, cue, perform, recognize, sampleCascade, sampleRobot } from '../src/performance.js'
 const neutral = Array.from({ length: 5 }, () => ({ x: 0, y: 1 }))
 const player = () => ({
   motion: neutral.map(() => ({ x: 0.1, y: 0 })),
@@ -105,4 +105,63 @@ test('built character rigs hang their real string attachments below fingertips',
     }
     actor.dispose()
   }
+})
+
+test('Jester cascade alternates catches with three finite, staggered balls', () => {
+  const left = { x: -2, y: 0, z: 0.25 }
+  const right = { x: 2, y: 0, z: 0.25 }
+  const sample = (t) => sampleCascade(t, left, right)
+  assert.equal(sample(0).length, 3)
+  assert.equal(sample(0)[0].x, left.x)
+  assert.equal(sample(950)[0].x, right.x)
+  assert.equal(sample(1200)[0].x, right.x)
+  assert.equal(sample(1350)[0].x, right.x)
+  assert.equal(sample(2300)[0].x, left.x)
+  assert.ok(sample(475)[0].y > left.y + 2)
+  for (let t = 0; t < 2700; t += 17) {
+    assert.ok(sample(t).every((p) => Object.values(p).every(Number.isFinite)))
+  }
+  assert.deepEqual(sample(2700), sample(0))
+})
+
+test('Jester props follow the real rig and are hidden without the character act', () => {
+  const scene = new Scene()
+  const actor = buildActor(scene, 'Jester')
+  const p = player()
+  const balls = actor.root.children.filter((node) => node.name.startsWith('juggle-ball-'))
+  assert.equal(balls.length, 3)
+  assert.equal(actor.update(p).length, 5)
+  assert.ok(balls.every((ball) => !ball.visible))
+  p.specialtyTime = 475
+  const ends = actor.update(p)
+  assert.ok(balls.every((ball) => ball.visible && Number.isFinite(ball.position.length())))
+  assert.equal(ends.length, 5)
+  const before = balls[0].position.clone()
+  p.specialtyTime = 600
+  actor.update(p)
+  assert.ok(balls[0].position.distanceTo(before) > 0.2)
+  p.specialtyTime = null
+  actor.update(p)
+  assert.ok(balls.every((ball) => !ball.visible))
+  actor.dispose()
+  const robot = buildActor(scene, 'Robot')
+  assert.ok(!robot.root.children.some((node) => node.name.startsWith('juggle-ball-')))
+  robot.dispose()
+})
+
+test('robot has held servo poses and transitions only when its act is enabled', () => {
+  assert.deepEqual(sampleRobot(140), sampleRobot(240))
+  assert.notDeepEqual(sampleRobot(250), sampleRobot(400))
+  const p = player()
+  p.character = 'Robot'
+  const before = structuredClone(p.motion)
+  assert.equal(perform(p, 200), false)
+  assert.deepEqual(p.motion, before)
+  p.specialtyStarted = 0
+  assert.equal(perform(p, 200), true)
+  assert.notDeepEqual(p.motion, before)
+  p.specialtyStarted = null
+  p.motion = structuredClone(before)
+  assert.equal(perform(p, 200), false)
+  assert.deepEqual(p.motion, before)
 })

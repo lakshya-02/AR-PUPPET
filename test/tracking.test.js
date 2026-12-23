@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { controls, hangFrame, measure, project, remap, Tracker } from '../src/tracking.js'
+import { controls, hangAmount, hangFrame, measure, project, remap, Tracker } from '../src/tracking.js'
 import { poseRig, solve } from '../src/rig.js'
 import { Hand, assign, observations } from '../src/hands.js'
 
@@ -196,13 +196,18 @@ test('live marionette hangs below both hands while projected fingertips remain e
           assert.deepEqual(frame.markers, projected.markers)
           assert.equal(frame.side, projected.side)
           assert.ok(Math.abs(frame.angle) <= 0.35)
-          const lowest = Math.min(projected.y, ...projected.markers.map((p) => p.y))
-          assert.ok(frame.y + 3.5 * frame.scale < lowest)
+          const lowest = Math.min(...projected.markers.map((p) => p.y))
+          const margin = Math.max(8, Math.min(16, h * 0.025))
+          // Below all fingertips whenever enough stage room exists; near an edge
+          // the whole doll stays in frame rather than disappearing underneath it.
+          if (lowest > margin + 7.5 * frame.scale + 16) assert.ok(frame.y + 3.5 * frame.scale < lowest)
+          assert.ok(frame.y - 3.6 * frame.scale >= margin - 1e-6)
+          assert.ok(frame.y + 3.9 * frame.scale <= h - margin + 1e-6)
           assert.ok(frame.scale > 0 && frame.scale <= projected.scale / 4.25)
         }
 })
 
-test('hanging root follows hand travel continuously and fits available space without flipping above the hand', () => {
+test('hanging root follows hand travel continuously and stays in the viewport at the edges', () => {
   const center = {
     x: 400,
     y: 330,
@@ -228,7 +233,8 @@ test('hanging root follows hand travel continuously and fits available space wit
     const frame = hangFrame(source, 800, 600)
     assert.deepEqual(frame.markers, source.markers)
     assert.ok(Number.isFinite(frame.x) && Number.isFinite(frame.y) && frame.scale > 0)
-    assert.ok(frame.y < Math.min(source.y, ...source.markers.map((p) => p.y)))
+    assert.ok(frame.y - 3.6 * frame.scale >= 15 - 1e-6)
+    assert.ok(frame.y + 3.9 * frame.scale <= 585 + 1e-6)
     if (previous)
       assert.ok(Math.abs(previous.y - frame.y) < 2 && Math.abs(previous.scale - frame.scale) < 1)
     previous = frame
@@ -271,9 +277,63 @@ test('upright and sideways hands support a closer character without shortening t
   for (let n = 1; n <= 180; n++) {
     const frame = hangFrame({ ...source, angle: (n * Math.PI) / 180 }, 800, 600)
     assert.ok(Math.abs(frame.y - previous.y) < 4 && Math.abs(frame.scale - previous.scale) < 1)
-    assert.ok(frame.y + 3.5 * frame.scale < Math.min(source.y, ...source.markers.map((p) => p.y)))
+    assert.ok(frame.y + 3.5 * frame.scale < Math.min(...source.markers.map((p) => p.y)))
     previous = frame
   }
   const low = hangFrame({ ...source, y: 100 }, 800, 600)
-  assert.ok(low.scale >= normal.scale * 0.7, 'low hand keeps a legible doll instead of becoming tiny')
+  assert.ok(low.scale >= 10 && low.scale < normal.scale, 'low hand shrinks smoothly but remains legible')
+  assert.ok(low.y - 3.6 * low.scale >= 15 - 1e-6, 'low hand fits the whole doll')
+})
+
+test('large upright hand close to the camera keeps the whole doll near the finger bar and inside the stage', () => {
+  const close = {
+    x: 836,
+    y: 339,
+    scale: 230,
+    angle: 0.05,
+    side: 1,
+    markers: [
+      { x: 617, y: 338 },
+      { x: 720, y: 552 },
+      { x: 796, y: 590 },
+      { x: 839, y: 568 },
+      { x: 930, y: 510 },
+    ],
+  }
+  const frame = hangFrame(close, 1105, 616)
+  assert.deepEqual(frame.markers, close.markers)
+  const top = frame.y + 3.5 * frame.scale
+  assert.ok(top > 320 && top < 338, `head should be just below the lowest tip, got ${top}`)
+  assert.ok(frame.y - 3.4 * frame.scale >= 8, 'feet must not extend below the stage')
+  assert.ok(frame.scale > 30, 'close hand still has a visibly sized puppet')
+})
+
+test('upright hands use the compact approved pose while tilted hands extend suspension continuously', () => {
+  near(hangAmount(0), 0)
+  near(hangAmount(Math.PI / 12), 0)
+  near(hangAmount(Math.PI / 2), 1)
+  near(hangAmount(Math.PI), 1)
+  near(hangAmount(-Math.PI / 2), 1)
+  const source = {
+    x: 400,
+    y: 450,
+    scale: 180,
+    angle: Math.PI / 2,
+    side: 1,
+    markers: mapping.map((i) => ({ x: 340 + i * 30, y: 455 + i * 3 })),
+  }
+  const compact = hangFrame(source, 800, 600, 0)
+  const hanging = hangFrame(source, 800, 600, 1)
+  assert.ok(compact.y - hanging.y > 20, 'sideways pose visibly extends the hanging strings')
+  assert.deepEqual(hanging.markers, source.markers)
+  const upright = { ...source, angle: 0 }
+  assert.deepEqual(hangFrame(upright, 800, 600), hangFrame(upright, 800, 600, 0))
+  let prev = hangFrame(upright, 800, 600)
+  for (let i = 1; i <= 180; i++) {
+    const frame = hangFrame({ ...source, angle: (i * Math.PI) / 180 }, 800, 600)
+    assert.ok(Math.abs(frame.y - prev.y) < 5 && Math.abs(frame.scale - prev.scale) < 1)
+    assert.ok(frame.y - 3.6 * frame.scale >= 15 - 1e-6)
+    assert.deepEqual(frame.markers, source.markers)
+    prev = frame
+  }
 })

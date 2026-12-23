@@ -24,7 +24,11 @@ export function cue(player, name, now) {
 }
 
 export function perform(player, now) {
-  const { motion: m, dynamics: d, frame, assist, action } = player
+  const { motion: m, dynamics: d, frame, action } = player
+  const elapsed = player.specialtyStarted == null ? null : Math.max(0, now - player.specialtyStarted)
+  player.specialtyTime = elapsed
+  const specialty = elapsed !== null && ['Jester', 'Robot'].includes(player.character)
+  const assist = specialty ? 'Manual' : player.assist
   const phase = (now * Math.PI) / 300
   const beat = Math.sin(phase)
   const bounce = Math.abs(beat)
@@ -70,5 +74,89 @@ export function perform(player, now) {
     m[4].x -= 0.56 * arc
     m[2].y -= 0.34 * arc
   } else if (action === 'Nod') d.nod = 0.43 * Math.sin(4 * Math.PI * t) * arc
-  return !!player.action || assist !== 'Manual'
+  if (specialty) {
+    const blend = Math.min(1, elapsed / 180)
+    if (player.character === 'Jester') {
+      const beat = Math.sin((elapsed * Math.PI) / 450)
+      m[0].y += blend * (0.19 + 0.12 * beat)
+      m[4].y += blend * (0.19 - 0.12 * beat)
+      m[0].x += blend * 0.16
+      m[4].x -= blend * 0.16
+    } else {
+      const servo = sampleRobot(elapsed)
+      for (let i = 0; i < 5; i++) {
+        m[i].x += blend * servo[i][0]
+        m[i].y += blend * servo[i][1]
+      }
+      d.nod += blend * servo[2][0] * 0.4
+    }
+  }
+  return specialty || !!player.action || assist !== 'Manual'
+}
+
+// Three balls leave alternating hands, with a catch/dwell between throws.
+// Sampling absolute elapsed time keeps recordings independent of display FPS.
+export function sampleCascade(elapsed, left, right) {
+  const beat = 450
+  const cycle = beat * 3
+  const flight = 950
+  return [0, 1, 2].map((i) => {
+    const time = Math.max(0, elapsed) + i * beat
+    const turn = Math.floor(time / cycle)
+    const fromLeft = (turn + i) % 2 === 0
+    const from = fromLeft ? left : right
+    const to = fromLeft ? right : left
+    const u = Math.min(1, (time % cycle) / flight)
+    const arc = 4 * u * (1 - u)
+    return {
+      x: from.x + (to.x - from.x) * u,
+      y: from.y + (to.y - from.y) * u + 0.25 + arc * 2.15,
+      z: from.z + (to.z - from.z) * u + 0.26 + arc * (fromLeft ? 0.42 : 0.08),
+    }
+  })
+}
+
+// Each servo beat holds a pose, then quickly transitions to the next one.
+const robotPoses = [
+  [
+    [0.1, 0.55],
+    [0, 0.15],
+    [-0.32, 0],
+    [0, 0],
+    [-0.3, -0.1],
+  ],
+  [
+    [0.35, 0.12],
+    [0.12, 0],
+    [0.24, 0.1],
+    [-0.12, 0.35],
+    [-0.16, 0.55],
+  ],
+  [
+    [0.14, -0.15],
+    [0, 0.3],
+    [0.32, 0],
+    [0, 0.08],
+    [-0.3, 0.47],
+  ],
+  [
+    [0.3, 0.42],
+    [-0.12, 0.18],
+    [-0.24, -0.15],
+    [0.12, 0],
+    [-0.34, 0.15],
+  ],
+]
+export function sampleRobot(elapsed) {
+  const beat = 330
+  const time = Math.max(0, elapsed)
+  const step = Math.floor(time / beat)
+  const next = robotPoses[step % robotPoses.length]
+  const prev = robotPoses[(step + robotPoses.length - 1) % robotPoses.length]
+  const t = Math.min(1, (time % beat) / 110)
+  const eased = t * t * (3 - 2 * t)
+  return next.map(([x, y], i) => [
+    prev[i][0] + (x - prev[i][0]) * eased,
+    prev[i][1] + (y - prev[i][1]) * eased,
+  ])
 }

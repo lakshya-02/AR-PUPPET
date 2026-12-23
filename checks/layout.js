@@ -249,12 +249,12 @@ async function check(type) {
     })
     await $('#advanced summary').click()
     await $('#reset').click()
-    for (const name of ['Duo', 'Theatre', 'Music']) {
-      if (name === 'Theatre') await $('#theme').click()
+    for (const name of ['Duo', 'Circus', 'Music']) {
+      if (name === 'Circus') await $('#theme').click()
       await $('#modes').getByText(name, { exact: true }).click()
       assert.equal(await $('#character').isDisabled(), name === 'Music')
-      assert.equal(await $('#theatre').isVisible(), name === 'Theatre')
-      assert.equal(await $('#stage.theatre').count(), name === 'Theatre' ? 1 : 0)
+      assert.equal(await $('#theatre').isVisible(), name === 'Circus')
+      assert.equal(await $('#stage.theatre').count(), name === 'Circus' ? 1 : 0)
       await inspect(name.toLowerCase())
       const glass = () =>
         $('#stage-tools').evaluate((el) => getComputedStyle(el).backdropFilter || 'none')
@@ -263,7 +263,7 @@ async function check(type) {
           CSS.supports('backdrop-filter', 'blur(10px)') &&
           !matchMedia('(prefers-reduced-transparency: reduce)').matches,
       )
-      if (name === 'Theatre') {
+      if (name === 'Circus') {
         if (supportsGlass) assert.match(await glass(), /blur\(12px\)/)
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
@@ -271,9 +271,9 @@ async function check(type) {
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
         await $('#theme').click()
-        await inspect('theatre-light')
+        await inspect('circus-light')
         await p.setViewportSize({ width: 390, height: 844 })
-        await inspect('theatre-mobile')
+        await inspect('circus-mobile')
         if (supportsGlass) assert.match(await glass(), /blur\(8px\)/)
         await p.setViewportSize({ width: 1366, height: 768 })
         await $('#theme').click()

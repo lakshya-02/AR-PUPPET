@@ -933,6 +933,7 @@ small,
 #mapping select {
   width: 68%;
   min-width: 0;
+  flex-shrink: 0;
 }
 #controls details {
   border: 1px solid var(--line);

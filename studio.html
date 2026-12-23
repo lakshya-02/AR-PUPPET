@@ -18,8 +18,8 @@
     <header>
       <h1><a class="brand" href="/">Puppet Studio</a></h1>
       <nav id="modes" aria-label="Performance mode">
-        <button aria-pressed="true">Solo</button><button aria-pressed="false">Duo</button
-        ><button aria-pressed="false">Theatre</button><button aria-pressed="false">Music</button>
+        <button aria-pressed="true">Solo</button><button aria-pressed="false">Music</button
+        ><button aria-pressed="false">Duo</button><button aria-pressed="false">Circus</button>
       </nav>
       <select id="camera-source" aria-label="Camera source" hidden></select>
       <button id="theme" aria-label="Dark theme" title="Toggle light and dark">
@@ -140,16 +140,14 @@
           </details>
           <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
           <label class="field">Character<select id="character"></select></label>
+          <button id="specialty" aria-pressed="false" hidden>Character act</button>
           <label class="field"
             >Movement<select id="assist">
               <option>Manual</option>
               <option>Dance</option>
               <option>Walk</option>
             </select></label
-          ><label class="field">Motion style<select id="preset"></select></label
-          ><label id="partnerRow" class="toggle" hidden
-            >Dance partner<input type="checkbox" id="partner" role="switch"
-          /></label>
+          ><label class="field">Motion style<select id="preset"></select></label>
           <section id="guitar" hidden>
             <label class="field"
               >Chord<select id="chord">
@@ -197,6 +195,14 @@
             <div id="cues">
               <button>Wave</button><button>Bow</button><button>Jump</button><button>Nod</button>
             </div>
+            <button id="voice-cue" type="button" disabled>Voice cue (English)</button>
+            <small id="voice-status" role="status" aria-live="polite"
+              >Checking local voice support…</small
+            >
+            <small
+              >Optional: one spoken Wave, Bow, Jump or Nod per click. Voice stays on-device and is
+              disabled during video recording.</small
+            >
             <button id="sync">Dance together</button>
             <label class="toggle"
               >Recognize gestures<input id="recognize" type="checkbox" role="switch"
@@ -207,7 +213,7 @@
             >
           </details>
           <details id="theatre">
-            <summary>Folk stage</summary>
+            <summary>Circus stage</summary>
             <label class="toggle">Curtains<input type="checkbox" id="curtains" role="switch" /></label>
             <label class="toggle"
               >Miniature stage<input type="checkbox" id="floor" role="switch"
@@ -300,12 +306,12 @@
         </li>
       </ol>
       <p>
-        In Theatre, try Wave for a greeting, or Dance together. Enable gesture recognition under Story
-        gestures to cue actions with your fingers.
+        In Circus, try the Jester juggling act; in Duo, use Dance together. Enable gesture recognition
+        under Story gestures to cue actions with your fingers.
       </p>
       <p>
-        Music equips A with a guitar. Flick the index down, then straighten to rearm. Add a second
-        performer for a dance partner. Adjust sound under Audio.
+        Music is a single Guitarist performance. Flick the index down, then straighten to rearm. Adjust
+        sound under Audio.
       </p>
       <p>Stop camera ends tracking and sound and returns to the preview.</p>
       <form method="dialog"><button class="primary">Got it</button></form>

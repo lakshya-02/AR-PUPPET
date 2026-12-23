@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs'
-const policy = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')).headers[0]
-  .headers
+const rules = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')).headers
+const policy = rules[0].headers
+const permissions = (studio) => rules[studio ? 2 : 1].headers[0].value
+function applyPermissions(server) {
+  server.middlewares.use((req, res, next) => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    res.setHeader('Permissions-Policy', permissions(path === '/studio.html'))
+    next()
+  })
+}
 const origin =
   process.env.PUBLIC_ORIGIN ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
@@ -17,6 +25,8 @@ export default {
   plugins: [
     {
       name: 'public-metadata',
+      configureServer: applyPermissions,
+      configurePreviewServer: applyPermissions,
       transformIndexHtml(html, ctx) {
         if (!origin || ctx.path !== '/index.html') return html
         return html

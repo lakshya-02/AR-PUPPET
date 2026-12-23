@@ -38,7 +38,7 @@ try {
   })
   await p.goto((process.env.STUDIO_ORIGIN || server.resolvedUrls.local[0]) + 'studio.html')
   const $ = (q) => p.locator(q)
-  await $('#modes').getByText('Theatre').click()
+  await $('#modes').getByText('Circus').click()
   await $('#assist').selectOption('Dance')
   await $('#preset').selectOption('Precision Control')
   await $('#panel').click()

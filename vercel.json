@@ -20,16 +20,30 @@
           "value": "max-age=31536000"
         },
         {
-          "key": "Permissions-Policy",
-          "value": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
-        },
-        {
           "key": "Referrer-Policy",
           "value": "no-referrer"
         },
         {
           "key": "X-Frame-Options",
           "value": "DENY"
+        }
+      ]
+    },
+    {
+      "source": "/((?!studio\\.html$).*)",
+      "headers": [
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), on-device-speech-recognition=()"
+        }
+      ]
+    },
+    {
+      "source": "/studio.html",
+      "headers": [
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), on-device-speech-recognition=(self)"
         }
       ]
     },

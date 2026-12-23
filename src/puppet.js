@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { characters } from './performance.js'
+import { characters, sampleCascade } from './performance.js'
 import { poseRig, solve } from './rig.js'
 import { clamp } from './tracking.js'
 
@@ -492,6 +492,15 @@ export function buildActor(scene, name, parts) {
   body.scale.x = profile.width
   const limbs = [0, 1, 3, 4].map((i) => [i, makeLimb(root, i, name, parts)])
 
+  const balls =
+    name === 'Jester'
+      ? [red, gold, sky].map((mat, i) => {
+          const ball = oval(root, mat, 0, 0, 0, 0.22, 0.22, 0.22)
+          ball.name = 'juggle-ball-' + i
+          ball.visible = false
+          return ball
+        })
+      : []
   const materials = new Map()
   root.traverse((obj) => {
     if (!obj.isMesh) return
@@ -503,7 +512,7 @@ export function buildActor(scene, name, parts) {
   const attachment =
     name === 'Robot' ? new V(0, 1.39, 0) : new V(0.09, name === 'Jester' ? 1.07 : 1.435, 0.42)
   let opacity = 1
-  function update({ frame, motion, preview, dynamics, alpha, guitar, stroke }) {
+  function update({ frame, motion, preview, dynamics, alpha, guitar, stroke, specialtyTime }) {
     const { x, y, angle, side, scale } = frame
     if (alpha !== opacity) {
       for (const mat of materials.values()) {
@@ -542,6 +551,14 @@ export function buildActor(scene, name, parts) {
     )
     ends[2] = head.localToWorld(crown.copy(attachment))
     for (const [i, move] of limbs) ends[i] = move(pose.limbs[i], motion[i])
+    if (balls.length) {
+      const positions =
+        specialtyTime == null ? null : sampleCascade(specialtyTime, pose.limbs[0].end, pose.limbs[4].end)
+      balls.forEach((ball, i) => {
+        ball.visible = !!positions
+        if (positions) ball.position.copy(positions[i])
+      })
+    }
 
     for (const pt of ends) pt.multiplyScalar(100)
     return ends

@@ -13,6 +13,7 @@ import {
   sequenceDuration,
 } from './animation.js'
 import { createRecording } from './recording.js'
+import { createVoiceController } from './voice.js'
 import { Quality } from './quality.js'
 const quality = new Quality()
 import { AudioEngine, Guitar } from './music.js'
@@ -114,6 +115,8 @@ function defaults(index) {
     assist: 'Manual',
     action: '',
     started: -Infinity,
+    specialtyStarted: null,
+    specialtyTime: null,
     recognize: false,
     gesture: '',
     physics: settings(),
@@ -129,12 +132,17 @@ function defaults(index) {
 const players = [0, 1].map((index) => ({ ...defaults(index), hand: new Hand() }))
 const selected = () => players[editing]
 let cast = [players[0]]
+let voice, voiceTarget
 function setPlayerCharacter(player, character) {
+  voice?.stop()
   if (player.animation.sequence.character !== character) {
     player.animation.playing = false
     player.animation.active = false
     player.savedAnimations.set(player.animation.sequence.character, player.animation)
     player.animation = player.savedAnimations.get(character) || createAnimationState(character)
+  }
+  if (player.character !== character || player.animation.sequence.character !== character) {
+    player.specialtyStarted = player.specialtyTime = null
   }
   player.character = character
 }
@@ -146,6 +154,7 @@ function clearHands() {
     p.guitar.lastHit = -Infinity
     p.gesture = p.action = ''
     p.started = -Infinity
+    p.specialtyStarted = p.specialtyTime = null
     p.dynamics = new Springs()
   }
   updateCalibration()
@@ -255,6 +264,7 @@ function prepare(p, w, h, now) {
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
     p.wasAuthored = true
+    p.specialtyStarted = p.specialtyTime = null
     advancePlayback(state, now)
     const pose = sampleSequence(state.sequence, state.playheadMs, w, h)
     p.preview = !session
@@ -288,7 +298,8 @@ function prepare(p, w, h, now) {
     if (!p.frame) p.visibleSince = now
     p.alpha *= clamp((now - p.visibleSince + 10) / 120, 0, 1)
     const projected = project(hand.pose, video.videoWidth, video.videoHeight, w, h, mirror.checked)
-    p.frame = hangFrame(projected, w, h)
+    const depth = dynamics.hangDepth(projected.angle, now, hand.tracking && !hand.recovering)
+    p.frame = hangFrame(projected, w, h, depth)
     if (!hand.tracking || hand.recovering) dynamics.resetSuspension()
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
     schedule()
@@ -416,6 +427,8 @@ function updateAnimationUI() {
   $('#play-animation').disabled = sequence.keyframes.length < 2
   $('#play-animation').textContent = state.playing ? 'Pause' : 'Play'
   $('#live-controls').disabled = !state.active
+  updateSpecialtyUI()
+  updateVoiceUI()
   $('#capture-pose').disabled = !player.frame || (!!session && !player.hand.tracking && !state.active)
   $('#pose-duration').disabled = !sequence.keyframes.length && !!session && !player.hand.tracking
   $('#delete-pose').disabled = state.selectedIndex < 0
@@ -691,7 +704,6 @@ Array.from($('#play').children).forEach(
       }
     }),
 )
-$('#partner').onchange = () => setMode('Music')
 for (const name in characters) $('#character').add(new Option(name, name))
 const imported = new Option('Imported', 'Imported')
 $('#character').add(imported)
@@ -745,12 +757,92 @@ $('#recognize').onchange = (e) => {
   selected().recognize = e.target.checked
   selected().gesture = ''
 }
+function updateSpecialtyUI() {
+  const player = selected()
+  const button = $('#specialty')
+  button.hidden = mode === 'Music' || !['Jester', 'Robot'].includes(player.character)
+  button.disabled = player.animation.active
+  const active = player.specialtyStarted !== null
+  button.setAttribute('aria-pressed', String(active))
+  button.textContent =
+    player.character === 'Jester'
+      ? active
+        ? 'Stop juggling'
+        : 'Juggle'
+      : active
+        ? 'Stop robot dance'
+        : 'Robot dance'
+}
+$('#specialty').onclick = () => {
+  const player = selected()
+  if (player.animation.active || mode === 'Music' || !['Jester', 'Robot'].includes(player.character))
+    return
+  player.specialtyStarted = player.specialtyStarted === null ? performance.now() : null
+  player.specialtyTime = null
+  updateSpecialtyUI()
+  schedule()
+}
 function act(p, name, now) {
   cue(p, name, now)
-  if (name === 'Wave' && duo && mode === 'Theatre') cue(players[1 - p.index], 'Nod', now)
   schedule()
 }
 for (const b of $('#cues').children) b.onclick = () => act(selected(), b.textContent, performance.now())
+const voiceButton = $('#voice-cue')
+const voiceStatus = $('#voice-status')
+function voiceEligible() {
+  return (
+    !document.hidden &&
+    !!render &&
+    !camera.disabled &&
+    !recording &&
+    mode !== 'Music' &&
+    cast.includes(selected()) &&
+    !!selected().frame &&
+    !selected().animation.active
+  )
+}
+function updateVoiceUI() {
+  if (!voice) return
+  if (voice.state === 'listening' && (!voiceEligible() || voiceTarget !== selected())) voice.stop()
+  const labels = {
+    checking: 'Checking voice…',
+    setup: 'Enable offline English',
+    installing: 'Preparing English…',
+    ready: 'Voice cue (English)',
+    listening: 'Stop listening',
+    unsupported: 'Voice unavailable',
+  }
+  if (voiceButton.textContent !== labels[voice.state]) voiceButton.textContent = labels[voice.state]
+  voiceButton.disabled =
+    voice.state !== 'listening' && (!voiceEligible() || !['setup', 'ready'].includes(voice.state))
+}
+const localRecognition = [window.SpeechRecognition, window.webkitSpeechRecognition].find(
+  (Type) =>
+    typeof Type === 'function' &&
+    'processLocally' in Type.prototype &&
+    typeof Type.available === 'function' &&
+    typeof Type.install === 'function',
+)
+voice = createVoiceController({
+  Recognition: localRecognition,
+  eligible: voiceEligible,
+  onStatus: (_state, message) => {
+    voiceStatus.textContent = message
+    updateVoiceUI()
+  },
+  onCommand: (name) => {
+    if (voiceTarget === selected() && voiceEligible()) act(voiceTarget, name, performance.now())
+  },
+})
+voiceButton.onclick = () => {
+  if (voice.state === 'listening') voice.stop()
+  else if (voice.state === 'setup') void voice.install()
+  else if (voice.state === 'ready' && voiceEligible()) {
+    voiceTarget = selected()
+    voice.listen()
+  }
+}
+void voice.check()
 $('#sync').onclick = () => {
   const assist = players.every((p) => p.assist === 'Dance') ? 'Manual' : 'Dance'
   for (const p of players) p.assist = assist
@@ -804,7 +896,7 @@ function refresh() {
     b.setAttribute('aria-pressed', b === $('#players').children[editing])
   $('#players').hidden = !duo
   stage.classList.toggle('duo', duo)
-  stage.classList.toggle('theatre', mode === 'Theatre')
+  stage.classList.toggle('theatre', mode === 'Circus')
   video.classList.toggle('mirrored', mirror.checked)
   $('#threads').style.display = strings.checked ? '' : 'none'
   $('#hint').style.visibility = $('#showMarkers').checked ? '' : 'hidden'
@@ -815,7 +907,7 @@ function refresh() {
   $('#character').title = lead ? 'Music uses the acoustic Guitarist' : 'Select character'
   $('#import').hidden = lead
   $('#actions').hidden = mode === 'Music'
-  $('#theatre').hidden = mode !== 'Theatre'
+  $('#theatre').hidden = mode !== 'Circus'
   imported.hidden = imported.disabled = !active.parts
   $('#character').value = active.character
   $('#assist').value = active.assist
@@ -823,7 +915,6 @@ function refresh() {
   $('#drapes').hidden = !$('#curtains').checked
   $('#boards').hidden = !$('#floor').checked
   stage.classList.toggle('warm', $('#warm').checked)
-  $('#partnerRow').hidden = mode !== 'Music'
   $('#guitar').hidden = active.character !== 'Guitarist'
   $('#chord').value = active.guitar.chord
   $('#autoChord').checked = active.guitar.assisted
@@ -839,43 +930,51 @@ function refresh() {
   schedule()
 }
 const saved = new Map()
+const modeCasts = {
+  Solo: ['Street Star', 'Folk Dancer'],
+  Duo: ['Kathputli', 'Folk Dancer'],
+  Circus: ['Jester', 'Folk Dancer'],
+  Music: ['Guitarist', 'Folk Dancer'],
+}
 function setMode(name) {
+  const enteringCircus = mode !== name && name === 'Circus'
+  voice?.stop()
   if (mode !== name) {
+    for (const p of players) p.specialtyStarted = p.specialtyTime = null
     saved.set(
       mode,
       players.map(({ character, assist }) => ({ character, assist })),
     )
     const memory = saved.get(name)
     if (memory) players.forEach((p, i) => Object.assign(p, memory[i]))
-    else if (mode === 'Music')
+    else
       players.forEach((p, i) => {
-        const d = defaults(i)
-        p.character = d.character
+        p.character = modeCasts[name][i]
         p.assist = 'Manual'
       })
     if (name !== 'Music') $('#sound').open = false
-    if (mode === 'Music' && !players.some((p) => p.character === 'Guitarist')) stopAudio()
+    if (
+      mode === 'Music' &&
+      !players.slice(0, name === 'Duo' ? 2 : 1).some((p) => p.character === 'Guitarist')
+    )
+      stopAudio()
   }
   importId++
-  if (mode !== name && (mode === 'Theatre' || name === 'Theatre')) {
-    const theatre = name === 'Theatre'
+  if (mode !== name && (mode === 'Circus' || name === 'Circus')) {
+    const theatre = name === 'Circus'
     for (const id of ['warm', 'floor', 'curtains']) $('#' + id).checked = theatre
-    if (theatre && !saved.has(name) && players[0].character === 'Street Star')
-      players[0].character = 'Kathputli'
     $('#actions').open = theatre
   }
   if (name === 'Music' && mode !== 'Music') {
-    $('#partner').checked = duo
     players[0].character = 'Guitarist'
     if (!saved.has(name)) players[0].assist = 'Manual'
     players[0].guitar.resetInput()
-    if (!saved.has(name)) players[1].assist = 'Dance'
     $('#sound').open = true
     soundOn()
   }
   if (!session) status.textContent = 'Camera off'
   mode = name
-  const two = name === 'Music' ? $('#partner').checked : name !== 'Solo'
+  const two = name === 'Duo'
   if (two !== duo) {
     duo = two
     cast = duo ? players : [players[0]]
@@ -883,12 +982,15 @@ function setMode(name) {
   }
   editing = 0
   for (const p of players) setPlayerCharacter(p, p.character)
+  if (enteringCircus && players[0].character === 'Jester' && !players[0].animation.active)
+    players[0].specialtyStarted = performance.now()
   refresh()
 }
 for (const b of $('#modes').children) b.onclick = () => setMode(b.textContent)
 Array.from($('#players').children).forEach(
   (b, i) =>
     (b.onclick = () => {
+      voice?.stop()
       editing = i
       refresh()
     }),
@@ -900,6 +1002,7 @@ for (const input of [sensitivity, smoothing])
   }
 for (const input of [strings, $('#showMarkers')]) input.oninput = refresh
 $('#reset').onclick = () => {
+  voice?.stop()
   stopAudio()
   $('#quality').value = 'Auto'
   $('#volume').value = 65
@@ -946,6 +1049,7 @@ function setCleanPreview(clean) {
   $('#clean-preview').textContent = clean ? 'Edit preview' : 'Clean preview'
 }
 function resetRecordingControls() {
+  updateVoiceUI()
   $('#record-video').disabled = false
   $('#record-video').textContent = 'Record video'
   $('#clean-preview').disabled = false
@@ -987,6 +1091,7 @@ $('#clean-preview').onclick = () => {
 }
 $('#record-video').onclick = () => {
   if (recording) return stopRecording()
+  voice?.stop()
   let audioRecording
   try {
     audioRecording = audio.recording()
@@ -1009,7 +1114,8 @@ $('#record-video').onclick = () => {
     $('#clean-preview').disabled = true
     $('#record-video').textContent = 'Stop recording'
     $('#recording-status').textContent =
-      'Recording locally. Editing guides are excluded; microphone access is not used.'
+      'Recording locally. Editing guides are excluded; microphone audio is not recorded.'
+    updateVoiceUI()
     const active = recording
     active.start().catch((error) => recordingError(active, error))
     schedule()
@@ -1048,6 +1154,7 @@ cameraSource.onchange = () => {
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
 function disconnect() {
+  voice?.stop()
   if (session && recording) void stopRecording()
   flip.hidden = true
   session?.dispose?.()
@@ -1215,10 +1322,12 @@ flip.onclick = () => {
 camera.onclick = () => (session ? stop() : start())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    voice?.stop()
     if (recording) void stopRecording()
     if (session) stop('Camera stopped while away. Start again when ready.')
     else stopAudio()
   }
+  updateVoiceUI()
 })
 const canvas = $('canvas')
 canvas.addEventListener('webglcontextlost', (event) => {
@@ -1229,10 +1338,12 @@ canvas.addEventListener('webglcontextlost', (event) => {
 canvas.addEventListener('webglcontextrestored', () => {
   if (!render) return
   camera.disabled = false
+  updateVoiceUI()
   message()
   schedule()
 })
 window.addEventListener('pagehide', () => {
+  voice?.stop()
   recording?.cancel()
   recording = null
   if (recordingUrl) URL.revokeObjectURL(recordingUrl)
