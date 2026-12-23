@@ -97,11 +97,17 @@ export function createVoiceController({
       const installed = await Recognition.install(options)
       if (token !== serial) return
       if (!installed)
-        return show('setup', 'Offline English was not installed. Use the buttons or try again.')
+        return show(
+          'setup',
+          'The browser could not install offline English. Check your internet connection, allow the download if prompted, then try Enable offline English again. Gesture buttons still work.',
+        )
       await check()
     } catch {
       if (token === serial)
-        show('setup', 'Offline English setup did not finish. Use the buttons or try again.')
+        show(
+          'setup',
+          'Offline English setup did not finish. Keep this tab active and click Enable offline English to retry. Gesture buttons still work.',
+        )
     }
   }
   function listen() {

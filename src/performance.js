@@ -23,6 +23,193 @@ export function cue(player, name, now) {
   player.started = now
 }
 
+const jesterRelease = 0.28
+const jesterRearm = 0.12
+const jesterFlight = 1000
+const jesterHeight = 2.05
+const jesterBallOffset = { y: 0.43, z: 0.37 }
+const catchBlend = 280
+const catchHold = 220
+
+export function createJesterInteraction() {
+  return {
+    armed: [false, false],
+    since: [null, null],
+    neutral: null,
+    lastSeen: -Infinity,
+    lastThrow: -Infinity,
+    lastSide: null,
+    locks: [null, null],
+    balls: [
+      { heldBy: -1, slot: 0, flight: null },
+      { heldBy: 1, slot: 0, flight: null },
+      { heldBy: -1, slot: 1, flight: null },
+    ],
+  }
+}
+
+export function resetJesterInput(interaction) {
+  interaction.armed.fill(false)
+  interaction.since.fill(null)
+  interaction.neutral = null
+  interaction.lastSeen = -Infinity
+}
+
+export function resetJesterInteraction(interaction) {
+  Object.assign(interaction, createJesterInteraction())
+}
+
+export function jesterHands(pose) {
+  const cos = Math.cos(pose.tilt),
+    sin = Math.sin(pose.tilt)
+  return [0, 4].map((i) => {
+    const side = i === 0 ? -1 : 1
+    const end = pose.limbs[i].end
+    const x = end.x - pose.origin.x,
+      y = end.y - pose.origin.y
+    // Keep the real finger-controlled wrist ahead of the torso. Constrain
+    // its planar travel to available arm length, as the live rig does.
+    const shoulder = side * 0.55
+    const limit = Math.sqrt(1.85 ** 2 - 1.12 ** 2)
+    // Keep held props on their own side even at maximum inward movement.
+    const dx = side * clamp(side * (x * cos + y * sin) - 0.55, 0.2, limit)
+    const vertical = Math.sqrt(Math.max(0, limit ** 2 - dx ** 2))
+    const dy = clamp(-x * sin + y * cos - 0.47, -vertical, vertical)
+    return { x: shoulder + dx, y: 0.47 + dy, z: 1.12 }
+  })
+}
+
+function ballPoint(hand, side, slot) {
+  return {
+    x: hand.x + side * [0, -0.42, 0.42][slot],
+    y: hand.y + jesterBallOffset.y,
+    z: hand.z + jesterBallOffset.z,
+  }
+}
+
+function advanceJesterInteraction(interaction, now) {
+  for (const ball of interaction.balls) {
+    if (ball.flight && now - ball.flight.started >= jesterFlight) {
+      ball.heldBy = ball.flight.to
+      ball.slot = ball.flight.slot
+      ball.flight = null
+    }
+  }
+}
+
+function flightPoint(flight, now) {
+  const u = clamp((now - flight.started) / jesterFlight, 0, 1)
+  return {
+    x: flight.from.x + (flight.target.x - flight.from.x) * u,
+    y: flight.from.y + (flight.target.y - flight.from.y) * u + 4 * jesterHeight * u * (1 - u),
+    z: flight.from.z + (flight.target.z - flight.from.z) * u,
+  }
+}
+
+function resolveHands(interaction, now, manual) {
+  return manual.map((hand, i) => {
+    const lock = interaction.locks[i]
+    if (!lock) return hand
+    const time = now - lock.catchAt
+    if (time >= catchHold) return hand
+    const u = time < 0 ? clamp(1 + time / catchBlend, 0, 1) : clamp(1 - time / catchHold, 0, 1)
+    const blend = u * u * (3 - 2 * u)
+    return {
+      x: hand.x + (lock.target.x - hand.x) * blend,
+      y: hand.y + (lock.target.y - hand.y) * blend,
+      z: hand.z + (lock.target.z - hand.z) * blend,
+    }
+  })
+}
+
+export function updateJesterInteraction(interaction, now, local, neutral, mapping, hands, tracking) {
+  advanceJesterInteraction(interaction, now)
+  if (!tracking || !neutral || !local || !hands) {
+    resetJesterInput(interaction)
+    return false
+  }
+  if (interaction.neutral !== neutral || now - interaction.lastSeen > 250) resetJesterInput(interaction)
+  interaction.neutral = neutral
+  interaction.lastSeen = now
+  let released = false
+  const wrists = resolveHands(interaction, now, hands)
+  for (const [slot, finger] of [0, 4].entries()) {
+    const point = local[finger],
+      base = neutral[finger]
+    if (!point || !base) continue
+    const displacement = Math.hypot(point.x - base.x, point.y - base.y)
+    if (displacement <= jesterRearm) {
+      interaction.armed[slot] = true
+      interaction.since[slot] = null
+    }
+    if (!interaction.armed[slot]) continue
+    if (displacement < jesterRelease) {
+      interaction.since[slot] = null
+      continue
+    }
+    interaction.since[slot] ??= now
+    if (now - interaction.since[slot] < 60) continue
+    interaction.armed[slot] = false
+    interaction.since[slot] = null
+    const part = mapping[finger]
+    if ((part !== 0 && part !== 4) || now - interaction.lastThrow < 340) continue
+    const side = part === 0 ? -1 : 1
+    const ball = interaction.balls.find((candidate) => candidate.heldBy === side)
+    if (!ball) continue
+    const to = -side,
+      destination = to === -1 ? 0 : 1
+    const lock = interaction.locks[destination]
+    if (lock && now < lock.catchAt + catchHold) continue
+    const available = [0, 1, 2].find(
+      (position) =>
+        !interaction.balls.some(
+          (b) =>
+            (b.heldBy === to && b.slot === position) ||
+            (b.flight?.to === to && b.flight.slot === position),
+        ),
+    )
+    if (available === undefined) continue
+    const targetWrist = { ...wrists[destination] }
+    const flight = {
+      started: now,
+      from: ballPoint(wrists[side === -1 ? 0 : 1], side, ball.slot),
+      to,
+      slot: available,
+      target: ballPoint(targetWrist, to, available),
+    }
+    // Predict clearance over the overlapping flight interval. An unsafe toss
+    // is ignored rather than letting props pass through one another.
+    const collision = interaction.balls.some((b) => {
+      if (!b.flight) return false
+      for (let t = now; t <= Math.min(now + jesterFlight, b.flight.started + jesterFlight); t += 12) {
+        const a = flightPoint(flight, t),
+          p = flightPoint(b.flight, t)
+        if (Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z) < 0.42) return true
+      }
+      return false
+    })
+    if (collision) continue
+    interaction.locks[destination] = { target: targetWrist, catchAt: now + jesterFlight }
+    interaction.lastThrow = now
+    interaction.lastSide = side
+    ball.flight = flight
+    ball.heldBy = null
+    released = true
+  }
+  return released
+}
+
+export function sampleJesterInteraction(interaction, now, manualHands) {
+  advanceJesterInteraction(interaction, now)
+  const hands = resolveHands(interaction, now, manualHands)
+  const balls = interaction.balls.map((ball) =>
+    ball.flight
+      ? { ...flightPoint(ball.flight, now), heldBy: null }
+      : { ...ballPoint(hands[ball.heldBy === -1 ? 0 : 1], ball.heldBy, ball.slot), heldBy: ball.heldBy },
+  )
+  return { hands, balls }
+}
+
 export function perform(player, now) {
   const { motion: m, dynamics: d, frame, action } = player
   const elapsed = player.specialtyStarted == null ? null : Math.max(0, now - player.specialtyStarted)

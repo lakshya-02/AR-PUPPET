@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { characters, sampleCascade } from './performance.js'
+import { characters, jesterHands, sampleCascade, sampleJesterInteraction } from './performance.js'
 import { poseRig, solve } from './rig.js'
 import { clamp } from './tracking.js'
 
@@ -515,7 +515,19 @@ export function buildActor(scene, name, parts) {
   const attachment =
     name === 'Robot' ? new V(0, 1.39, 0) : new V(0.09, name === 'Jester' ? 1.07 : 1.435, 0.42)
   let opacity = 1
-  function update({ frame, motion, preview, dynamics, alpha, guitar, stroke, specialtyTime }) {
+  function update({
+    frame,
+    motion,
+    preview,
+    dynamics,
+    alpha,
+    guitar,
+    stroke,
+    specialtyTime,
+    jesterInteraction,
+    jesterLive,
+    now,
+  }) {
     const { x, y, angle, side, scale } = frame
     alpha *= frame.fit ?? 1
     if (alpha !== opacity) {
@@ -531,13 +543,19 @@ export function buildActor(scene, name, parts) {
     const pose = poseRig(motion, preview, dynamics)
     body.position.copy(pose.origin)
     body.rotation.set(dynamics.nod * 0.45, 0, pose.tilt)
-    const cascade = balls.length && specialtyTime != null ? sampleCascade(specialtyTime) : null
-    // Both wrist targets and airborne props are sampled in the same frame.
-    // A rigid torso transform preserves their geometry as the puppet moves.
-    if (cascade) {
+    const cascade =
+      balls.length && preview && specialtyTime != null ? sampleCascade(specialtyTime) : null
+    const interactive =
+      balls.length && jesterLive && jesterInteraction
+        ? sampleJesterInteraction(jesterInteraction, now, jesterHands(pose))
+        : null
+    // Both wrist targets and airborne props share torso-local geometry. Catch
+    // targets blend to a fixed destination before the ball arrives.
+    const juggling = cascade || interactive
+    if (juggling) {
       for (const [index, target] of [
-        [0, cascade.hands[0]],
-        [4, cascade.hands[1]],
+        [0, juggling.hands[0]],
+        [4, juggling.hands[1]],
       ]) {
         const point = new V(target.x, target.y, target.z)
           .applyAxisAngle(new V(0, 0, 1), pose.tilt)
@@ -576,14 +594,12 @@ export function buildActor(scene, name, parts) {
     for (const [i, move] of limbs) ends[i] = move(pose.limbs[i], motion[i])
     if (balls.length) {
       balls.forEach((ball, i) => {
-        ball.visible = !!cascade
-        if (cascade) {
-          const { x, y, z } = cascade.balls[i]
-          ball.position
-            .set(x, y, z)
-            .applyAxisAngle(new V(0, 0, 1), pose.tilt)
-            .add(pose.origin)
-        }
+        const position = juggling?.balls[i]
+        ball.visible = !!position
+        if (!position) return
+        ball.scale.setScalar(interactive ? 0.18 : 0.22)
+        ball.position.set(position.x, position.y, position.z)
+        ball.position.applyAxisAngle(new V(0, 0, 1), pose.tilt).add(pose.origin)
       })
     }
 

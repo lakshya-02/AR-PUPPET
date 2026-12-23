@@ -12,9 +12,20 @@ import { AudioEngine, Guitar } from './music.js'
 import { createPuppet } from './puppet.js'
 import { fingers, parts, colors, remap, project, hangFrame, controls, clamp } from './tracking.js'
 
-import { characters, perform, recognize, cue } from './performance.js'
+import {
+  characters,
+  createJesterInteraction,
+  jesterHands,
+  perform,
+  recognize,
+  cue,
+  resetJesterInteraction,
+  resetJesterInput,
+  updateJesterInteraction,
+} from './performance.js'
 import { Springs, settings, presets, ranges } from './physics.js'
 import { Hand, assign, observations } from './hands.js'
+import { poseRig } from './rig.js'
 const $ = (selector) => document.querySelector(selector)
 const stage = $('#stage'),
   video = $('video'),
@@ -90,6 +101,7 @@ function defaults(index) {
     started: -Infinity,
     specialtyStarted: null,
     specialtyTime: null,
+    jesterInteraction: createJesterInteraction(),
     recognize: false,
     gesture: '',
     physics: settings(),
@@ -108,6 +120,8 @@ const selected = () => stageCast.selected
 let voice, voiceTarget
 function setPlayerCharacter(player, character) {
   voice?.stop()
+  if (player.character !== character || player.animation.sequence.character !== character)
+    resetJesterInteraction(player.jesterInteraction)
   if (player.animation.sequence.character !== character) {
     player.animation.live()
     player.savedAnimations.set(player.animation.sequence.character, player.animation)
@@ -127,6 +141,7 @@ function clearHands() {
     p.gesture = p.action = ''
     p.started = -Infinity
     p.specialtyStarted = p.specialtyTime = null
+    resetJesterInteraction(p.jesterInteraction)
     p.dynamics = new Springs()
   }
   updateCalibration()
@@ -227,11 +242,14 @@ function updateStroke(player, now) {
 }
 function prepare(p, w, h, now) {
   const { hand, mapping, sensitivity } = p
+  p.now = now
+  p.jesterLive = false
   let { dynamics } = p
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
     p.wasAuthored = true
     p.specialtyStarted = p.specialtyTime = null
+    resetJesterInteraction(p.jesterInteraction)
     state.advance(now)
     const pose = sampleSequence(state.sequence, state.playheadMs, w, h)
     p.preview = !session
@@ -256,6 +274,7 @@ function prepare(p, w, h, now) {
   if (session) {
     p.alpha = hand.neutral ? hand.opacity(now) : 0
     if (!p.alpha) {
+      resetJesterInteraction(p.jesterInteraction)
       if (p.frame) {
         p.frame = null
         p.dynamics = new Springs()
@@ -291,6 +310,25 @@ function prepare(p, w, h, now) {
   const other = players[1 - p.index]
   p.toward = stageCast.duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
   if (perform(p, now)) schedule()
+  if (p.character === 'Jester') {
+    if (session && stageCast.mode === 'Circus' && hand.neutral) {
+      p.jesterLive = true
+      const pose = poseRig(p.motion, p.preview, dynamics)
+      if (
+        updateJesterInteraction(
+          p.jesterInteraction,
+          now,
+          hand.pose.local,
+          hand.neutral,
+          mapping,
+          jesterHands(pose),
+          hand.tracking && !hand.recovering && !(p.recognize && p.gesture),
+        )
+      )
+        schedule()
+      if (p.jesterInteraction.balls.some((ball) => ball.flight)) schedule()
+    } else resetJesterInteraction(p.jesterInteraction)
+  }
   if (dynamics.moving) schedule()
 }
 function draw(now) {
@@ -650,14 +688,28 @@ function updateSpecialtyUI() {
   const player = selected()
   const button = $('#specialty')
   button.hidden = stageCast.mode === 'Music' || !['Jester', 'Robot'].includes(player.character)
-  button.disabled = player.animation.active
+  button.disabled = player.animation.active || (player.character === 'Jester' && !!session)
+  const liveJester = stageCast.mode === 'Circus' && player.character === 'Jester'
+  $('#jester-guide').hidden = !liveJester
+  const cueStatus = $('#jester-status')
+  cueStatus.hidden = !liveJester || !session
+  const interaction = player.jesterInteraction
+  const cueText =
+    interaction.lastSide === null
+      ? 'Ready for a finger toss.'
+      : interaction.balls.some((ball) => ball.flight)
+        ? (interaction.lastSide === -1 ? 'Left' : 'Right') + ' hand tossed.'
+        : 'Caught. Return fingers to neutral for the next toss.'
+  if (cueStatus.textContent !== cueText) cueStatus.textContent = cueText
   const active = player.specialtyStarted !== null
   button.setAttribute('aria-pressed', String(active))
   button.textContent =
     player.character === 'Jester'
-      ? active
-        ? 'Stop juggling'
-        : 'Juggle'
+      ? session
+        ? 'Finger-controlled juggling'
+        : active
+          ? 'Stop demo'
+          : 'Juggle demo'
       : active
         ? 'Stop robot dance'
         : 'Robot dance'
@@ -667,6 +719,7 @@ $('#specialty').onclick = () => {
   if (
     player.animation.active ||
     stageCast.mode === 'Music' ||
+    (player.character === 'Jester' && session) ||
     !['Jester', 'Robot'].includes(player.character)
   )
     return
@@ -831,7 +884,10 @@ function setMode(name) {
   voice?.stop()
   const { previous, changed, castChanged } = stageCast.switch(name)
   if (changed) {
-    for (const p of players) p.specialtyStarted = p.specialtyTime = null
+    for (const p of players) {
+      p.specialtyStarted = p.specialtyTime = null
+      resetJesterInteraction(p.jesterInteraction)
+    }
     if (name !== 'Music') $('#sound').open = false
     if (previous === 'Music' && !stageCast.cast.some((p) => p.character === 'Guitarist')) stopAudio()
   }
@@ -849,8 +905,6 @@ function setMode(name) {
   if (!session) status.textContent = 'Camera off'
   if (castChanged) clearHands()
   for (const p of players) setPlayerCharacter(p, p.character)
-  if (changed && name === 'Circus' && players[0].character === 'Jester' && !players[0].animation.active)
-    players[0].specialtyStarted = performance.now()
   refresh()
 }
 for (const b of $('#modes').children) b.onclick = () => setMode(b.textContent)
@@ -995,6 +1049,7 @@ $('#record-video').onclick = () => {
 calibrate.onclick = () => {
   if (!selected().hand.calibrate()) return
   selected().guitar.resetInput()
+  resetJesterInput(selected().jesterInteraction)
   message('Neutral pose saved')
   feedback = setTimeout(() => message(), 1500)
   schedule()
@@ -1065,12 +1120,19 @@ function onHands(hands, sourceWidth, sourceHeight) {
   for (const player of stageCast.cast) {
     const hand = player.hand
     hand.accept(matches[player.index], now, player.smoothing / 100)
-    if (!hand.tracking) player.guitar.resetInput()
+    if (!hand.tracking) {
+      player.guitar.resetInput()
+      resetJesterInput(player.jesterInteraction)
+    }
     if (hand.tracking && hand.neutral) {
       count++
       if (player.character === 'Guitarist') readGuitar(player, hand.pose.local, hand.neutral, now)
       if (stageCast.mode !== 'Music' && player.recognize) {
-        const gesture = recognize(hand.pose.local, hand.neutral)
+        const recognized = recognize(hand.pose.local, hand.neutral)
+        const gesture =
+          stageCast.mode === 'Circus' && player.character === 'Jester' && recognized === 'Jump'
+            ? ''
+            : recognized
         if (gesture && !player.gesture && now - player.started > 650) act(player, gesture, now)
         player.gesture = gesture
       }

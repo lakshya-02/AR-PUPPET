@@ -141,6 +141,15 @@
           <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
           <label class="field">Character<select id="character"></select></label>
           <button id="specialty" aria-pressed="false" hidden>Character act</button>
+          <small id="jester-guide" hidden
+            >With the default mapping, move your thumb or pinky to toss from its puppet hand, then return
+            to your calibrated open-hand pose. Other fingers control the puppet; the receiving hand
+            catches the ball. Turn off optional Story gesture recognition for uninterrupted
+            juggling.</small
+          >
+          <small id="jester-status" role="status" aria-live="polite" hidden
+            >Ready for a finger toss.</small
+          >
           <label class="field"
             >Movement<select id="assist">
               <option>Manual</option>
@@ -209,8 +218,8 @@
               >Recognize gestures<input id="recognize" type="checkbox" role="switch"
             /></label>
             <small
-              >Fold the pinky to jump, ring and pinky to wave, index and middle to nod, or four fingers
-              to bow.</small
+              >Fold the pinky to jump (except Circus Jester), ring and pinky to wave, index and middle to
+              nod, or four fingers to bow.</small
             >
           </details>
           <details id="theatre">
@@ -307,8 +316,9 @@
         </li>
       </ol>
       <p>
-        In Circus, try the Jester juggling act; in Duo, use Dance together. Enable gesture recognition
-        under Story gestures to cue actions with your fingers.
+        In Circus, move the thumb or pinky, then return to neutral, to toss a ball. With camera off,
+        Juggle demo plays a cascade. In Duo, use Dance together. Enable gesture recognition under Story
+        gestures to cue actions with your fingers.
       </p>
       <p>
         Music is a single Guitarist performance. Flick the index down, then straighten to rearm. Adjust

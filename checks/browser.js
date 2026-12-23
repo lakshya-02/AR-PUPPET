@@ -104,9 +104,11 @@ try {
   assert.equal(await $('#character').inputValue(), 'Jester')
   assert.equal(await $('.dot:visible').count(), 5)
   assert.ok(await $('#players').isHidden())
-  assert.equal(await $('#specialty').innerText(), 'Stop juggling')
+  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
   await $('#specialty').click()
-  assert.equal(await $('#specialty').innerText(), 'Juggle')
+  assert.equal(await $('#specialty').innerText(), 'Stop demo')
+  await $('#specialty').click()
+  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
   await $('#character').selectOption('Robot')
   await mode('Music')
   assert.equal(await $('#character').inputValue(), 'Guitarist')
@@ -182,7 +184,7 @@ try {
   await $('#reset').click()
   assert.ok(await $('#specialty').isHidden())
   await $('#character').selectOption('Jester')
-  assert.equal(await $('#specialty').innerText(), 'Juggle')
+  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
   await $('#specialty').click()
   assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'true')
   const firstJuggleFrame = await $('canvas').screenshot()
@@ -580,6 +582,114 @@ try {
   await $('#play button').first().click()
   await page.getByText(/Audio unavailable/).waitFor()
   assert.deepEqual(errors, [])
+  // Inject deterministic landmark observations into a disposable Chrome
+  // page while retaining the real camera session, calibration and renderer.
+  await context.close()
+  const gestureContext = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    permissions: ['camera'],
+  })
+  const gesturePage = await gestureContext.newPage()
+  await gesturePage.addInitScript(() => {
+    window.gestureSamples = 0
+    window.gestureKind = 'open'
+    function landmarks(kind) {
+      const points = Array.from({ length: 21 }, () => [0, 0])
+      for (let i = 0; i < 4; i++) {
+        const x = (i - 1.5) * 31
+        points[5 + i * 4] = [x, 92]
+        points[6 + i * 4] = [x, 126]
+        points[8 + i * 4] = [x * 1.45, 185 - Math.abs(x) * 0.38]
+      }
+      points[4] = [-103, 73]
+      const output = points.map(([x, y]) => ({ x: (320 + x) / 640, y: 1 - (210 + y) / 480, z: 0 }))
+      if (kind === 'thumb') output[4].x += 0.12
+      if (kind === 'pinky' || kind === 'wave') output[20].y += 0.16
+      if (kind === 'wave') output[16].y += 0.16
+      return output
+    }
+    window.Worker = class {
+      constructor() {
+        setTimeout(() => this.onmessage?.({ data: { ready: true } }), 0)
+      }
+      postMessage({ image, numHands }) {
+        image.close()
+        setTimeout(() => {
+          if (this.closed) return
+          const kind = window.gestureKind
+          window.gestureSamples++
+          this.onmessage({
+            data: {
+              numHands,
+              hands:
+                kind === 'lost' ? [] : [{ landmarks: landmarks(kind), label: 'Right', score: 0.99 }],
+            },
+          })
+        }, 0)
+      }
+      terminate() {
+        this.closed = true
+      }
+    }
+  })
+  const gestureErrors = []
+  gesturePage.on('pageerror', (error) => gestureErrors.push(error.message))
+  await gesturePage.goto(server.resolvedUrls.local[0] + 'studio.html')
+  const g = (q) => gesturePage.locator(q)
+  const chooseMode = (name) => g('#modes').getByText(name, { exact: true }).click()
+  const feed = async (kind, samples = 12) => {
+    const count = await gesturePage.evaluate((kind) => {
+      window.gestureKind = kind
+      return window.gestureSamples
+    }, kind)
+    await gesturePage.waitForFunction((n) => window.gestureSamples >= n, count + samples)
+  }
+  await chooseMode('Circus')
+  assert.equal(await g('#specialty').innerText(), 'Juggle demo')
+  await g('#camera').click()
+  await feed('open', 14)
+  await gesturePage.getByText(/Tracking hand|Raise hand for room/).waitFor()
+  assert.equal(await g('#specialty').innerText(), 'Finger-controlled juggling')
+  assert.equal(await g('#jester-status').innerText(), 'Ready for a finger toss.')
+  await feed('thumb', 8)
+  await g('#jester-status').getByText('Left hand tossed.').waitFor()
+  await feed('thumb', 34)
+  await g('#jester-status')
+    .getByText(/Caught/)
+    .waitFor()
+  await feed('thumb', 8)
+  assert.match(await g('#jester-status').innerText(), /Caught/, 'held thumb does not repeat')
+  await feed('open', 14)
+  await feed('pinky', 8)
+  await g('#jester-status').getByText('Right hand tossed.').waitFor()
+  await feed('open', 34)
+  await g('#jester-status')
+    .getByText(/Caught/)
+    .waitFor()
+  // Story Wave is mutually exclusive with the pinky toss when enabled.
+  await g('#recognize').check()
+  await feed('wave', 12)
+  assert.match(await g('#jester-status').innerText(), /Caught/)
+  await feed('open', 12)
+  await g('#recognize').uncheck()
+  await feed('lost', 25)
+  await feed('pinky', 14)
+  assert.equal(await g('#jester-status').innerText(), 'Ready for a finger toss.')
+  await feed('open', 14)
+  await gesturePage.setViewportSize({ width: 390, height: 844 })
+  await feed('open', 8)
+  assert.ok(await gesturePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await gesturePage.setViewportSize({ width: 1366, height: 768 })
+  await chooseMode('Solo')
+  await g('#character').selectOption('Jester')
+  await feed('thumb', 10)
+  assert.ok(await g('#jester-status').isHidden())
+  await g('#camera').click()
+  await g('#specialty').click()
+  assert.equal(await g('#specialty').innerText(), 'Stop demo')
+  await g('#specialty').click()
+  assert.deepEqual(gestureErrors, [])
+  await gestureContext.close()
   console.log('Browser checks passed')
 } finally {
   await browser?.close()
