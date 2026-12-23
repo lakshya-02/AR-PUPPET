@@ -109,14 +109,25 @@ try {
   assert.ok(await $('#character').isDisabled())
   assert.ok(await $('#import').isHidden())
   assert.equal(await $('#more-tools').evaluate((details) => details.open), false)
-  for (const id of ['#animation', '#sound', '#actions', '#advanced', '#specialty', '#play'])
+  for (const id of [
+    '#animation',
+    '#sound',
+    '#actions',
+    '#advanced',
+    '#reset',
+    '#assist',
+    '#volume',
+    '#mute',
+    '#specialty',
+    '#play',
+  ])
     assert.ok(await $(id).isHidden(), `${id} must start collapsed`)
   assert.ok(await $('#camera').isVisible())
-  assert.ok(await $('#reset').isVisible())
-  assert.ok(await $('#assist').isVisible())
+  assert.ok(await $('#cast-description').isVisible())
+  assert.match(await $('#cast-description').innerText(), /open your palm/i)
   assert.ok(await $('#record-video').isVisible())
   await $('#more-tools > summary').click()
-  assert.ok(await $('#advanced summary').isVisible())
+  assert.ok(await $('#advanced > summary').isVisible())
   await mode('Duo')
   assert.equal(await $('#character').inputValue(), 'Kathputli')
   await $('#players button:last-child').click()
@@ -127,6 +138,8 @@ try {
   await mode('Music')
   assert.equal(await $('#character').inputValue(), 'Guitarist')
   assert.equal(await $('#cast-label').innerText(), 'Guitarist')
+  assert.match(await $('#cast-description').innerText(), /move any finger/i)
+  if (!(await $('#sound').evaluate((d) => d.open))) await $('#sound summary').click()
   assert.ok(await $('#volume').isVisible())
   assert.ok(await $('#mute').isVisible())
   assert.ok(await $('#character').isHidden())
@@ -193,7 +206,11 @@ try {
     )
   }
   await $('#players button:last-child').click()
-  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
+  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced > summary').click()
+  assert.ok(await $('#fine-tune').isVisible())
+  assert.equal(await $('#fine-tune').evaluate((d) => d.open), false)
+  assert.ok(await $('#sensitivity').isHidden())
+  await $('#fine-tune > summary').click()
   await $('#preset').selectOption('Natural Swing')
   await $('#sensitivity').press('ArrowRight')
   await $('#mapping select').first().selectOption('2')
@@ -496,9 +513,10 @@ try {
   await mode('Duo')
   await page.context().grantPermissions(['camera'])
   await $('#players button:last-child').click()
-  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
+  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced > summary').click()
   await $('#assist').selectOption('Dance')
   await $('#players button:first-child').click()
+  if (!(await $('#fine-tune').evaluate((d) => d.open))) await $('#fine-tune > summary').click()
   await $('#debug').check()
   await $('#camera').click()
   await page.waitForFunction(() =>
@@ -508,7 +526,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2,
     )
-    if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
+    if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced > summary').click()
     await $('#calibrate').click()
     const x = Number(await $('#threads line').first().getAttribute('x1'))
     await $('#mirror').click()
@@ -713,7 +731,15 @@ try {
       if (kind === 'guitarRing') output[16].y -= 0.16
       if (kind === 'guitarPinky') output[20].x += 0.18
       if (kind === 'guitarThumb') output[4].y -= 0.16
-      return output
+      if (['soloLeft', 'soloRight', 'soloUp', 'soloDown'].includes(kind)) {
+        for (const point of output) {
+          if (kind === 'soloLeft') point.x -= 0.09
+          if (kind === 'soloRight') point.x += 0.09
+          if (kind === 'soloUp') point.y -= 0.09
+          if (kind === 'soloDown') point.y += 0.09
+        }
+      }
+      return kind === 'soloLeftHand' ? output.map((p) => ({ ...p, x: 1 - p.x })) : output
     }
     window.Worker = class {
       constructor() {
@@ -750,7 +776,13 @@ try {
                           score: 0.99,
                         },
                       ]
-                    : [{ landmarks: landmarks(kind), label: 'Right', score: 0.99 }],
+                    : [
+                        {
+                          landmarks: landmarks(kind),
+                          label: kind === 'soloLeftHand' ? 'Left' : 'Right',
+                          score: 0.99,
+                        },
+                      ],
             },
           })
         }, 0)
@@ -767,6 +799,7 @@ try {
   const g = (q) => gesturePage.locator(q)
   assert.equal(await g('#more-tools').evaluate((details) => details.open), false)
   await g('#more-tools > summary').click()
+  await g('#advanced > summary').click()
   const chooseMode = (name) => g('#modes').getByText(name, { exact: true }).click()
   const feed = async (kind, samples = 12) => {
     const count = await gesturePage.evaluate((kind) => {
@@ -778,6 +811,23 @@ try {
   // Auto style uses palm pitch, not the mapped fingertip movement.
   assert.equal(await g('#motion-style-status').innerText(), 'Auto: Classic Wooden Marionette')
   await g('#camera').click()
+  const waitSoloResponse = (value) =>
+    gesturePage.waitForFunction(
+      (value) => document.querySelector('#status').dataset.response === value,
+      value,
+    )
+  await waitSoloResponse('Hi')
+  await waitSoloResponse('')
+  await feed('open', 12)
+  await feed('soloRight', 4)
+  await feed('soloLeft', 4)
+  await waitSoloResponse('No')
+  await waitSoloResponse('')
+  await feed('open', 12)
+  await feed('soloUp', 4)
+  await feed('soloDown', 4)
+  await waitSoloResponse('Yes')
+  await waitSoloResponse('')
   await feed('open', 14)
   await feed('tiltMedium', 45)
   await gesturePage.getByText('Auto: Natural Swing', { exact: true }).waitFor()
@@ -816,6 +866,15 @@ try {
   assert.ok(
     horizontal.opacity > 0.9 && horizontal.head > horizontal.lowestTip + 5,
     `horizontal hand remains freely suspended: ${JSON.stringify(horizontal)}`,
+  )
+  // A narrow viewport with a desktop pointer still uses desktop Solo.
+  await feed('lost', 25)
+  await feed('soloLeftHand', 22)
+  assert.notEqual(await g('#status').getAttribute('data-response'), 'Dance')
+  assert.equal(
+    await gesturePage.evaluate(() => window.gestureNotes),
+    0,
+    'desktop Left never starts pop audio',
   )
   await g('#camera').click()
   // Play by selecting/performing only. Advanced manual sound buttons stay hidden.
@@ -903,7 +962,8 @@ try {
   await g('#record-video').click()
   await g('#download-recording').waitFor()
   // Muting stops this source, and unmuting starts a fresh loop at current phase.
-  if (await g('#more-tools').evaluate((d) => d.open)) await g('#more-tools > summary').click()
+  if (!(await g('#more-tools').evaluate((d) => d.open))) await g('#more-tools > summary').click()
+  if (!(await g('#sound').evaluate((d) => d.open))) await g('#sound summary').click()
   assert.ok(await g('#volume').isVisible())
   assert.ok(await g('#mute').isVisible())
   await g('#mute').check()
@@ -952,8 +1012,14 @@ try {
   assert.ok(await pg('#modes').getByText('Duo', { exact: true }).isHidden())
   await pg('#modes').getByText('Music', { exact: true }).click()
   assert.ok(await pg('#play').isHidden())
+  assert.ok(await pg('#volume').isHidden())
+  assert.ok(await pg('#mute').isHidden())
+  assert.ok(await pg('#cast-description').isVisible())
+  await pg('#more-tools > summary').click()
+  if (!(await pg('#sound').evaluate((d) => d.open))) await pg('#sound summary').click()
   assert.ok(await pg('#volume').isVisible())
   assert.ok(await pg('#mute').isVisible())
+  await pg('#more-tools > summary').click()
   await pg('#camera').click()
   await phoneFeed('open')
   await phone.getByText('Tracking hand', { exact: true }).waitFor()
@@ -975,6 +1041,62 @@ try {
   assert.notEqual(played[0][0], played[4][0], 'thumb and pinky sound different strings')
   assert.ok(new Set(played.flat()).size >= 5, 'actual phone gestures sound different note buffers')
   assert.ok(await pg('#play').isHidden())
+  await pg('#camera').click()
+  await pg('#modes').getByText('Solo', { exact: true }).click()
+  // Physical handedness comes from detector labels, not display mirroring.
+  // The right hand responds normally, the left starts exactly one pop loop.
+  const phoneResponse = (value) =>
+    phone.waitForFunction((value) => document.querySelector('#status').dataset.response === value, value)
+  const popSources = () =>
+    phone.evaluate(() =>
+      window.gestureSources.filter((source) => source.loop && Math.abs(source.duration - 9.6) < 0.01),
+    )
+  await phone.evaluate(() => (window.gestureKind = 'open'))
+  await pg('#camera').click()
+  await phoneResponse('Hi')
+  assert.equal((await popSources()).length, 0, 'right-hand greeting does not start pop music')
+  await phoneResponse('')
+  await phoneFeed('lost', 25)
+  await phoneFeed('soloLeftHand', 22)
+  await phoneResponse('Dance')
+  await phone.waitForFunction(() =>
+    window.gestureSources.some((s) => s.loop && Math.abs(s.duration - 9.6) < 0.01),
+  )
+  assert.equal((await popSources()).length, 1)
+  await phoneFeed('soloLeftHand', 20)
+  assert.equal((await popSources()).length, 1, 'held left palm keeps one audio loop')
+  if (!(await pg('#more-tools').evaluate((d) => d.open))) await pg('#more-tools > summary').click()
+  if (!(await pg('#sound').evaluate((d) => d.open))) await pg('#sound > summary').click()
+  await pg('#mute').check()
+  await phoneFeed('soloLeftHand', 8)
+  assert.equal((await popSources())[0].stops, 1, 'mute stops pop audio')
+  assert.equal(
+    await pg('#status').getAttribute('data-response'),
+    'Dance',
+    'mute does not stop visual dance',
+  )
+  await pg('#mute').uncheck()
+  await phone.waitForFunction(
+    () => window.gestureSources.filter((s) => s.loop && Math.abs(s.duration - 9.6) < 0.01).length === 2,
+  )
+  await phoneFeed('lost', 25)
+  await phoneResponse('')
+  assert.equal((await popSources())[1].stops, 1, 'loss stops pop loop')
+  await phoneFeed('open', 24)
+  await phone.waitForFunction(() => document.querySelector('#status').dataset.response !== 'Dance')
+  assert.equal((await popSources()).length, 2, 'reacquired right hand cannot restart left dance audio')
+  await phoneFeed('lost', 25)
+  await phoneFeed('soloLeftHand', 22)
+  await phoneResponse('Dance')
+  await phone.waitForFunction(
+    () => window.gestureSources.filter((s) => s.loop && Math.abs(s.duration - 9.6) < 0.01).length === 3,
+  )
+  await pg('#modes').getByText('Music', { exact: true }).click()
+  await phone.waitForFunction(
+    () =>
+      window.gestureSources.filter((s) => s.loop && Math.abs(s.duration - 9.6) < 0.01).at(-1).stops ===
+      1,
+  )
   await pg('#camera').click()
   await pg('#modes').getByText('Solo', { exact: true }).click()
   await phone.setViewportSize({ width: 844, height: 390 })

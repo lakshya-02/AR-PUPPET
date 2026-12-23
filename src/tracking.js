@@ -155,11 +155,22 @@ export function controls(local, neutral, mapping, sensitivity) {
   return motion
 }
 
+// Large deliberate motion should not pay the same smoothing delay as
+// subpixel detector jitter. Adapt each control independently so moving one
+// finger does not amplify noise in the other four, nor change hand recovery.
+function adaptiveAlpha(dt, tau, smoothing, motion, quiet, fast) {
+  const amount = clamp((motion - quiet) / (fast - quiet), 0, 1)
+  const response = amount * amount * (3 - 2 * amount)
+  const agileTau = tau * (1 - 0.65 * (1 - smoothing * 0.6) * response)
+  return 1 - Math.exp(-dt / agileTau)
+}
+
 export class Tracker {
   pose = null
   neutral = null
   neutralOrientation = null
   lastSeen = -Infinity
+  lastSampleTime = -Infinity
   stable = 0
   tracking = false
   recovering = false
@@ -180,7 +191,7 @@ export class Tracker {
     return true
   }
 
-  update(next, now, smoothing) {
+  update(next, now, smoothing, sampleTime = now) {
     const prev = this.pose
     const switched = prev && next && next.side !== prev.side
     const interval = now - this.lastSeen
@@ -206,33 +217,47 @@ export class Tracker {
       this.pose = next
     } else {
       if (!this.tracking || now - this.lastSeen > this.visibilityHold) this.recovering = true
-      const dt = clamp(now - this.lastSeen, 1, this.recovering ? 50 : 100)
+      // Use image acquisition timestamps for normal smoothing; variation
+      // in inference/transfer time must not alter the amount of smoothing.
+      // Presence and short recovery still use observation arrival time.
+      const dt = clamp(
+        this.recovering ? interval : sampleTime - this.lastSampleTime,
+        1,
+        this.recovering ? 50 : 100,
+      )
       const tau = this.recovering ? 95 : 6 + smoothing * 85
-      const t = 1 - Math.exp(-dt / tau)
-      const delta = next.angle - prev.angle
+      const resting = 1 - Math.exp(-dt / tau)
+      const alpha = (motion, quiet, fast) =>
+        this.recovering ? resting : adaptiveAlpha(dt, tau, smoothing, motion, quiet, fast)
+      const size = Math.max(1, next.scale)
+      const centerT = alpha(distance(prev, next) / size, 0.035, 0.26)
+      const sizeT = alpha(Math.abs(next.scale - prev.scale) / size, 0.025, 0.2)
+      const delta = Math.atan2(Math.sin(next.angle - prev.angle), Math.cos(next.angle - prev.angle))
+      const rollT = alpha(Math.abs(delta), 0.035, 0.35)
+      const pitchT = alpha(Math.abs((next.pitch ?? 0) - (prev.pitch ?? 0)), 0.04, 0.35)
+      const point = (p, old) => {
+        if (!old) return p
+        const t = alpha(distance(p, old), 0.045, 0.24)
+        return { x: mix(old.x, p.x, t), y: mix(old.y, p.y, t) }
+      }
       this.pose = {
         ...next,
-        x: mix(prev.x, next.x, t),
-        y: mix(prev.y, next.y, t),
-        scale: mix(prev.scale, next.scale, t),
-        angle: prev.angle + Math.atan2(Math.sin(delta), Math.cos(delta)) * t,
+        x: mix(prev.x, next.x, centerT),
+        y: mix(prev.y, next.y, centerT),
+        scale: mix(prev.scale, next.scale, sizeT),
+        angle: prev.angle + delta * rollT,
         pitch:
           Number.isFinite(prev.pitch) && Number.isFinite(next.pitch)
-            ? mix(prev.pitch, next.pitch, t)
+            ? mix(prev.pitch, next.pitch, pitchT)
             : next.pitch,
-        local: next.local.map((p, i) => ({
-          x: mix(prev.local[i].x, p.x, t),
-          y: mix(prev.local[i].y, p.y, t),
-        })),
-        palm: next.palm?.map((p, i) => ({
-          x: mix(prev.palm?.[i]?.x ?? p.x, p.x, t),
-          y: mix(prev.palm?.[i]?.y ?? p.y, p.y, t),
-        })),
+        local: next.local.map((p, i) => point(p, prev.local[i])),
+        palm: next.palm?.map((p, i) => point(p, prev.palm?.[i])),
       }
       if (distance(this.pose, next) < next.scale * 0.1) this.recovering = false
     }
     this.tracking = true
     this.lastSeen = now
+    this.lastSampleTime = sampleTime
     if (!this.neutral) {
       const steady = prev && next.local.every((pt, i) => distance(pt, prev.local[i]) < 0.14)
       this.stable = next.open ? (steady ? this.stable + 1 : 1) : 0

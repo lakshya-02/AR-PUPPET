@@ -275,7 +275,11 @@ export class Springs {
         lift = 0
       for (let i = 0; i < 6; i++) {
         const p = this.points[i]
-        const speed = frequency * (i === 5 ? 0.52 : i === 2 ? 0.81 : i === 1 || i === 3 ? 0.9 : 1)
+        // A taut string responds faster than the suspended torso. Preserve the
+        // slower body spring and its weight/gravity profile.
+        const limbFrequency = Math.min(52, frequency * 1.18)
+        const speed =
+          i === 5 ? frequency * 0.52 : limbFrequency * (i === 2 ? 0.81 : i === 1 || i === 3 ? 0.9 : 1)
         const k = speed * speed,
           drag = (2 * speed * damping) / 100
         const x = i === 5 ? clamp(pull * 0.07 + across * sag, -0.35, 0.35) : target[i].x + across
@@ -294,8 +298,15 @@ export class Springs {
       const p = this.points[i],
         m = this.motion[i]
       const swing = (i === 2 ? 1 : -1) * jiggle * 0.0007
-      m.x = clamp(target[i].x + blend * (p.x - target[i].x + body.vx * swing), -1.3, 1.3)
-      m.y = clamp(target[i].y + blend * (p.y - target[i].y + body.vy * swing), -1.3, 1.3)
+      // Large rapid pulls transmit immediately through the taut string,
+      // while small movements preserve the full spring and viscous settling.
+      // This is error-based rather than frame-rate-based, and continuous.
+      const error = Math.hypot(target[i].x - p.x, target[i].y - p.y)
+      const pull = clamp((error - 0.12) / 0.42, 0, 1)
+      const taut = pull * pull * (3 - 2 * pull)
+      const limbBlend = blend * (1 - 0.42 * taut)
+      m.x = clamp(target[i].x + limbBlend * (p.x - target[i].x) + blend * body.vx * swing, -1.3, 1.3)
+      m.y = clamp(target[i].y + limbBlend * (p.y - target[i].y) + blend * body.vy * swing, -1.3, 1.3)
     }
     // The existing authored sway channel drives torso translation/tilt and keeps
     // animation snapshot format and fixed-length limb IK unchanged.

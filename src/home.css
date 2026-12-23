@@ -306,7 +306,7 @@ main section:not(.poster) {
   font-size: 17px;
   letter-spacing: -0.025em;
   color: var(--ink);
-  color: light-dark(#075bbd, #ff8b8e);
+  color: light-dark(#075bbd, #f2c98a);
 }
 .mode-upcoming,
 .mode-device {

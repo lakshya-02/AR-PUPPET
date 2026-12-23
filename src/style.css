@@ -948,27 +948,47 @@ dialog form {
   align-items: center;
   gap: 6px;
 }
-#controls .advanced-character-tools:not(:has(#players:not([hidden]))) {
-  display: none;
-}
 #controls .advanced-character-tools #players {
   flex: 1;
   min-width: 0;
 }
 #controls .character-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 38px;
-  font-weight: 560;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.cast-identity {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+#controls .cast-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 550;
 }
 #cast-label {
-  flex: 1;
   min-width: 0;
-  text-align: right;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
+#cast-description {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+#controls #motion-style-status {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 450;
+}
+
 #intro,
 small,
 .animation-help {
@@ -992,32 +1012,9 @@ small,
   border: 1px solid var(--edge);
   padding: 0 8px;
 }
-#basic-motion-slot:not(:has(> *)),
-#basic-audio-slot:not(:has(> *)),
 #advanced-motion-slot:not(:has(> *)),
 #advanced-audio-slot:not(:has(> *)) {
   display: none;
-}
-#basic-audio-slot #audio-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-#basic-audio-slot .slider {
-  flex: 1;
-  min-width: 0;
-  gap: 6px;
-}
-#basic-audio-slot input[type='range'] {
-  min-width: 36px;
-  max-width: none;
-}
-#basic-audio-slot output {
-  min-width: 2.8em;
-}
-#basic-audio-slot .toggle {
-  flex: none;
-  gap: 6px;
 }
 #controls .field select,
 #mapping select {
@@ -1028,15 +1025,15 @@ small,
 /* Explicit columns keep all advanced dropdowns aligned even when platform
    fonts have a wider label or the sidebar reserves a scrollbar gutter. */
 #advanced > .field,
-#advanced-motion-slot > .field,
-#basic-motion-slot > .field {
+#fine-tune > .field,
+#advanced-motion-slot > .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 66%);
   overflow-wrap: anywhere;
 }
 #controls #advanced > .field select,
-#controls #advanced-motion-slot > .field select,
-#controls #basic-motion-slot > .field select {
+#controls #fine-tune > .field select,
+#controls #advanced-motion-slot > .field select {
   width: 100%;
   margin-left: 0;
 }
@@ -1062,14 +1059,22 @@ small,
 #controls details[open] {
   padding-bottom: 10px;
 }
-#controls #more-tools > details {
-  margin-bottom: 6px;
+#controls #more-tools > details,
+#controls #fine-tune {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding-inline: 0;
+  margin: 0;
 }
-#controls #more-tools > details:last-child {
-  margin-bottom: 0;
+#controls #more-tools > details > summary,
+#controls #fine-tune > summary {
+  font-weight: 560;
+  padding-block: 6px;
 }
-#controls #advanced {
-  margin-top: 0;
+#controls #fine-tune > summary {
+  color: var(--muted);
+  font-size: 13px;
 }
 #controls #advanced h3 {
   letter-spacing: -0.01em;
@@ -1336,23 +1341,71 @@ small,
     height: 16px;
   }
   #modes {
-    padding: 2px;
+    width: min(100%, 280px);
+    padding: 0;
+    gap: 8px;
+    background: transparent;
   }
   #modes button {
+    position: relative;
+    min-height: 44px;
     font-size: 13px;
+    font-weight: 600;
+    padding: 0 8px;
+    background: transparent;
+  }
+  #modes button[aria-pressed='true'] {
+    color: var(--ink);
+    background: transparent;
+    font-weight: 720;
+  }
+  #modes button[aria-pressed='true']::after {
+    position: absolute;
+    inset: auto 24% 4px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--brand);
+    content: '';
+  }
+  #camera-source {
+    width: min(100%, 240px);
+    max-width: 240px;
+    margin-inline: auto;
+    font-size: 12px;
   }
   #status {
     padding: 4px 6px;
     font-size: 11px;
   }
   #mobile-stage-tools #stage-tools {
-    gap: 4px;
-    padding: 4px;
+    gap: 3px;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
   }
   #stage-tools button,
   #stage-tools a {
     padding-inline: 8px;
     font-size: 12px;
+  }
+  #mobile-stage-tools #record-video,
+  #mobile-stage-tools #clean-preview {
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    gap: 5px;
+  }
+  #mobile-stage-tools #record-video::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: light-dark(#b71929, #fc6970);
+  }
+  #mobile-stage-tools #clean-preview[aria-pressed='true'] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
   aside {
     padding: 6px 10px 24px;
@@ -1368,9 +1421,14 @@ small,
     gap: 4px;
     padding-top: 0;
   }
-  #controls #motion-style-status {
-    margin: 0;
-    font-size: 12px;
+  #controls .character-row {
+    padding: 9px 10px;
+  }
+  #cast-label {
+    font-size: 18px;
+  }
+  #cast-description {
+    font-size: 13px;
   }
   #controls #more-tools {
     padding-inline: 8px;

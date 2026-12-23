@@ -92,15 +92,15 @@
         <div id="controls">
           <div class="heading"><h2>Performance</h2></div>
           <div class="character-row">
-            <span>Cast</span><strong id="cast-label" aria-live="polite">Street Star</strong>
+            <div class="cast-identity">
+              <small class="cast-kicker">Cast</small>
+              <strong id="cast-label" aria-live="polite">Street Star</strong>
+              <p id="cast-description">
+                Open your palm to say hello, then move your fingers to perform.
+              </p>
+            </div>
             <select id="character" aria-label="Character" hidden disabled></select>
-            <button id="reset" aria-label="Reset controls" title="Reset controls">
-              <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
-            </button>
           </div>
-          <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>
-          <div id="basic-motion-slot"></div>
-          <div id="basic-audio-slot"></div>
           <small id="jester-status" role="status" aria-live="polite" hidden
             >Ready for a finger toss.</small
           >
@@ -110,6 +110,9 @@
               <div id="players" hidden>
                 <button>A · Left hand</button><button>B · Right hand</button>
               </div>
+              <button id="reset" aria-label="Reset controls" title="Reset controls">
+                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
+              </button>
             </div>
             <button id="specialty" aria-pressed="false" hidden>Character act</button>
             <small id="jester-guide" hidden
@@ -128,6 +131,111 @@
               >
             </section>
             <p id="intro">Video stays on this device. <a href="/#privacy">Privacy</a></p>
+            <details id="advanced">
+              <summary>Motion &amp; tracking</summary>
+              <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>
+              <div id="advanced-motion-slot">
+                <label class="field"
+                  >Movement<select id="assist">
+                    <option>Manual</option>
+                    <option>Dance</option>
+                    <option>Walk</option>
+                  </select></label
+                >
+              </div>
+              <label class="field">Motion style<select id="preset"></select></label>
+              <button id="calibrate" disabled>Calibrate hand</button>
+              <details id="fine-tune">
+                <summary>Fine tune</summary>
+                <label class="field"
+                  >Quality<select id="quality">
+                    <option>Auto</option>
+                    <option>Performance</option>
+                    <option>High Quality</option>
+                  </select></label
+                >
+
+                <label class="toggle">
+                  <svg viewBox="0 0 24 24"><path d="M12 3v18M2 5l7 7-7 7zm20 0-7 7 7 7z" /></svg>Mirror
+                  camera
+                  <input id="mirror" type="checkbox" role="switch" checked />
+                </label>
+                <label class="toggle">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="5" cy="15" r="3" />
+                    <circle cx="13" cy="5" r="3" />
+                    <circle cx="19" cy="19" r="3" />
+                    <path d="m7 12 4-5m-3 9 8 2" /></svg
+                  >Show strings
+                  <input id="strings" type="checkbox" role="switch" checked />
+                </label>
+                <label class="toggle"
+                  ><svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <circle cx="12" cy="12" r="4" /></svg
+                  >Show markers<input id="showMarkers" type="checkbox" role="switch" checked
+                /></label>
+                <label class="slider"
+                  >Sensitivity<input
+                    type="range"
+                    id="sensitivity"
+                    min="0.4"
+                    max="2"
+                    step="0.1"
+                    value="1.2" /><output for="sensitivity"></output
+                ></label>
+                <label class="slider"
+                  >Smoothing<input type="range" id="smoothing" min="0" max="100" value="35" /><output
+                    for="smoothing"
+                  ></output
+                ></label>
+
+                <section id="guitar-tuning" hidden>
+                  <h3>Guitar tuning</h3>
+                  <label class="field"
+                    >Chord<select id="chord">
+                      <option>C</option>
+                      <option>G</option>
+                      <option>Am</option>
+                      <option>F</option>
+                    </select></label
+                  >
+                  <label class="toggle"
+                    >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
+                  /></label>
+                  <label class="slider"
+                    >Finger sensitivity<input
+                      type="range"
+                      id="strumGain"
+                      min="50"
+                      max="180"
+                      value="125" /><output for="strumGain"></output
+                  ></label>
+                  <small
+                    >Turn Assisted chords off for manual strums and picks. Pinch thumb and index to
+                    change chords.</small
+                  >
+                </section>
+                <section id="mapping"><h3>Finger mapping</h3></section>
+                <section id="physics">
+                  <h3>Motion response</h3>
+                  <small
+                    >Auto adjusts hanging motion with palm tilt. Upright = Classic, tilt = Natural Swing,
+                    farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
+                  >
+                </section>
+                <section id="import" hidden>
+                  <h3>Import character</h3>
+                  <small
+                    >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or
+                    JPEG textures. <a href="/#rig" target="_blank" rel="noopener">Rig guide</a></small
+                  ><input aria-label="Character model" type="file" id="model" accept=".glb,.gltf" />
+                </section>
+                <label class="toggle"
+                  >Debug overlay<input type="checkbox" id="debug" role="switch"
+                /></label>
+              </details>
+            </details>
             <details id="animation">
               <summary>Pose animation</summary>
               <p class="animation-help">
@@ -230,108 +338,6 @@
               /></label>
               <label class="toggle"
                 >Warm lighting<input type="checkbox" id="warm" role="switch"
-              /></label>
-            </details>
-
-            <details id="advanced">
-              <summary>Motion &amp; tracking</summary>
-              <div id="advanced-motion-slot">
-                <label class="field"
-                  >Movement<select id="assist">
-                    <option>Manual</option>
-                    <option>Dance</option>
-                    <option>Walk</option>
-                  </select></label
-                >
-              </div>
-              <label class="field">Motion style<select id="preset"></select></label>
-              <button id="calibrate" disabled>Calibrate pose</button>
-              <label class="field"
-                >Quality<select id="quality">
-                  <option>Auto</option>
-                  <option>Performance</option>
-                  <option>High Quality</option>
-                </select></label
-              >
-
-              <label class="toggle">
-                <svg viewBox="0 0 24 24"><path d="M12 3v18M2 5l7 7-7 7zm20 0-7 7 7 7z" /></svg>Mirror
-                camera
-                <input id="mirror" type="checkbox" role="switch" checked />
-              </label>
-              <label class="toggle">
-                <svg viewBox="0 0 24 24">
-                  <circle cx="5" cy="15" r="3" />
-                  <circle cx="13" cy="5" r="3" />
-                  <circle cx="19" cy="19" r="3" />
-                  <path d="m7 12 4-5m-3 9 8 2" /></svg
-                >Show strings
-                <input id="strings" type="checkbox" role="switch" checked />
-              </label>
-              <label class="toggle"
-                ><svg viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="9" />
-                  <circle cx="12" cy="12" r="4" /></svg
-                >Show markers<input id="showMarkers" type="checkbox" role="switch" checked
-              /></label>
-              <label class="slider"
-                >Sensitivity<input
-                  type="range"
-                  id="sensitivity"
-                  min="0.4"
-                  max="2"
-                  step="0.1"
-                  value="1.2" /><output for="sensitivity"></output
-              ></label>
-              <label class="slider"
-                >Smoothing<input type="range" id="smoothing" min="0" max="100" value="35" /><output
-                  for="smoothing"
-                ></output
-              ></label>
-
-              <section id="guitar-tuning" hidden>
-                <h3>Guitar tuning</h3>
-                <label class="field"
-                  >Chord<select id="chord">
-                    <option>C</option>
-                    <option>G</option>
-                    <option>Am</option>
-                    <option>F</option>
-                  </select></label
-                >
-                <label class="toggle"
-                  >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
-                /></label>
-                <label class="slider"
-                  >Finger sensitivity<input
-                    type="range"
-                    id="strumGain"
-                    min="50"
-                    max="180"
-                    value="125" /><output for="strumGain"></output
-                ></label>
-                <small
-                  >Turn Assisted chords off for manual strums and picks. Pinch thumb and index to change
-                  chords.</small
-                >
-              </section>
-              <section id="mapping"><h3>Finger mapping</h3></section>
-              <section id="physics">
-                <h3>Motion tuning</h3>
-                <small
-                  >Auto adjusts hanging motion with palm tilt. Upright = Classic, tilt = Natural Swing,
-                  farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
-                >
-              </section>
-              <section id="import" hidden>
-                <h3>Import character</h3>
-                <small
-                  >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or
-                  JPEG textures. <a href="/#rig" target="_blank" rel="noopener">Rig guide</a></small
-                ><input aria-label="Character model" type="file" id="model" accept=".glb,.gltf" />
-              </section>
-              <label class="toggle"
-                >Debug overlay<input type="checkbox" id="debug" role="switch"
               /></label>
             </details>
           </details>

@@ -26,9 +26,9 @@ export class Hand extends Tracker {
     return cost
   }
 
-  accept(pose, now, smoothing) {
-    const dt = now - this.lastSeen
-    this.update(pose, now, smoothing)
+  accept(pose, now, smoothing, sampleTime = now) {
+    const dt = sampleTime - this.lastSampleTime
+    this.update(pose, now, smoothing, sampleTime)
     if (!this.tracking) return
     for (const axis of ['x', 'y']) {
       const key = 'v' + axis

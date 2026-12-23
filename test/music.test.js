@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Guitar, pluck, AudioEngine } from '../src/music.js'
+import { measure, Tracker } from '../src/tracking.js'
 import { folkEvents, folkGain, synthFolk } from '../src/folk.js'
 const neutral = Array.from({ length: 5 }, (_, i) => ({ x: i * 0.6, y: 1 }))
 function bend(i, by) {
@@ -103,7 +104,7 @@ test('recording destination tracks still stop when audio disconnect throws', () 
   assert.equal(ended, 1)
 })
 
-test('easy melody accepts every finger and both directions, accumulating small deliberate movement', () => {
+test('easy melody accepts every finger and both directions, accumulating deliberate movement', () => {
   const g = new Guitar()
   let time = 0
   let pose = neutral.map((p) => ({ ...p }))
@@ -183,30 +184,146 @@ test('all five fingers have distinct audible roles and alternating picks need no
   const first = bend(0, 0.16)
   assert.deepEqual(g.read(first, neutral, 100).fingers, [0])
   const second = first.map((p, i) => (i === 4 ? { ...p, x: p.x + 0.16 } : p))
-  assert.deepEqual(g.read(second, neutral, 190).fingers, [4])
+  assert.equal(g.read(second, neutral, 190), undefined)
+  assert.deepEqual(g.read(second, neutral, 266).fingers, [4])
   assert.equal(g.read(second, neutral, 300), undefined)
   const all = second.map((p, i) => ({ ...p, x: p.x + (0.15 + i * 0.05) }))
-  const n = g.read(all, neutral, 400)
+  const n = g.read(all, neutral, 440)
   assert.deepEqual(n.fingers, [4, 3])
   assert.equal(n.pitches.length, 2)
   assert.equal(g.read(all, neutral, 600), undefined, 'suppressed fingers never sound on a held pose')
 })
 
-test('two small consistent finger movements work with sparse phone samples, not jitter or idle', () => {
+test('guided guitar spaces dense gestures and collects distinct picks without repeating a hold', () => {
+  const guitar = new Guitar()
+  const pose = neutral.map((p) => ({ ...p }))
+  guitar.read(pose, neutral, 0)
+  const move = (finger, now) => {
+    pose[finger].x += 0.15
+    return guitar.read(pose, neutral, now)
+  }
+  assert.deepEqual(move(0, 20).fingers, [0], 'first deliberate movement is immediate')
+  assert.equal(move(4, 74), undefined)
+  assert.equal(move(2, 126), undefined)
+  const picked = guitar.read(pose, neutral, 185)
+  assert.deepEqual(picked.fingers.slice().sort(), [2, 4], 'two quick different fingers both sound')
+  for (let t = 205; t <= 405; t += 20) assert.equal(guitar.read(pose, neutral, t), undefined)
+  const onsets = [],
+    roles = new Set()
+  for (let t = 425; t <= 3425; t += 25) {
+    const note = move(((t - 425) / 25) % 5, t)
+    if (note) {
+      onsets.push(t)
+      for (const finger of note.fingers) roles.add(finger)
+    }
+  }
+  assert.equal(roles.size, 5, 'dense input still lets all five roles sound')
+  assert.ok(onsets.length >= 16 && onsets.length <= 18)
+  assert.ok(onsets.every((t, i) => i === 0 || t - onsets[i - 1] >= 165))
+  assert.equal(move(4, 3450), undefined)
+  guitar.resetInput()
+  assert.equal(guitar.read(pose, neutral, 3650), undefined, 'lost tracking does not leak a queued note')
+  assert.equal(guitar.read(pose, neutral, 3750), undefined)
+})
+
+test('one tracked finger stroke cannot queue a late note from its smoothed tail', () => {
+  const points = Array.from({ length: 21 }, () => [0, 0])
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 31
+    points[5 + i * 4] = [x, 92]
+    points[6 + i * 4] = [x, 126]
+    points[8 + i * 4] = [x * 1.45, 185 - Math.abs(x) * 0.38]
+  }
+  points[4] = [-103, 73]
+  const landmark = (middle = 0) =>
+    measure(
+      points.map(([x, y], index) => ({
+        x: (320 + x) / 640 + (index === 12 ? middle : 0),
+        y: 1 - (210 + y) / 480,
+        z: 0,
+      })),
+      640,
+      480,
+    )
+  for (const ms of [16, 33, 80, 180]) {
+    const track = new Tracker(),
+      guitar = new Guitar(),
+      heard = []
+    let now = 0
+    const feed = (count, middle) => {
+      for (let i = 0; i < count; i++) {
+        now += ms
+        track.update(landmark(middle), now, 0.35)
+        if (!track.neutral) continue
+        const event = guitar.read(track.pose.local, track.neutral, now, track.pose)
+        if (event) heard.push(event.fingers)
+      }
+    }
+    feed(12, 0)
+    assert.ok(track.neutral)
+    feed(12, 0.18)
+    assert.deepEqual(heard, [[2]], `initial stroke at ${ms}ms intervals`)
+    feed(20, 0.18)
+    assert.deepEqual(heard, [[2]], `held stroke must not produce another note at ${ms}ms`)
+    feed(16, 0)
+    assert.deepEqual(heard, [[2], [2]], `intentional reversal remains playable at ${ms}ms`)
+  }
+})
+
+test('guided medium sensitivity stays quiet for tiny coherent moves and plays a moderate pick immediately', () => {
+  const points = Array.from({ length: 21 }, () => [0, 0])
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 31
+    points[5 + i * 4] = [x, 92]
+    points[6 + i * 4] = [x, 126]
+    points[8 + i * 4] = [x * 1.45, 185 - Math.abs(x) * 0.38]
+  }
+  points[4] = [-103, 73]
+  const landmarks = (finger, offset) =>
+    measure(
+      points.map(([x, y], index) => ({
+        x: (360 + x + (index === 4 + finger * 4 ? offset : 0)) / 720,
+        y: 1 - (430 + y) / 960,
+        z: 0,
+      })),
+      720,
+      960,
+    )
+  for (let finger = 0; finger < 5; finger++) {
+    const guitar = new Guitar()
+    const rest = landmarks(finger, 0).local
+    assert.equal(guitar.read(rest, rest, 0), undefined)
+    for (let step = 1; step <= 6; step++) {
+      const small = landmarks(finger, step * 1.4)
+      assert.equal(guitar.read(small.local, rest, step * 32, small), undefined)
+    }
+    const intentional = landmarks(finger, 14)
+    const event = guitar.read(intentional.local, rest, 224, intentional)
+    assert.deepEqual(event.fingers, [finger])
+    assert.equal(guitar.lastHit, 224)
+    for (let time = 244; time <= 570; time += 20) {
+      const held = landmarks(finger, 14 + Math.sin(time) * 0.8)
+      assert.equal(guitar.read(held.local, rest, time, held), undefined)
+    }
+    assert.equal(guitar.hits, 1)
+  }
+})
+
+test('a two-sample medium gesture still works with sparse phone updates and safely reprimes', () => {
   const g = new Guitar()
   g.read(neutral, neutral, 0)
-  assert.equal(g.read(bend(3, 0.03), neutral, 180), undefined)
-  const small = g.read(bend(3, 0.067), neutral, 360)
-  assert.deepEqual(small.fingers, [3])
-  for (let t = 540; t < 1200; t += 180) assert.equal(g.read(bend(3, 0.067), neutral, t), undefined)
+  assert.equal(g.read(bend(3, 0.058), neutral, 180), undefined)
+  const deliberate = g.read(bend(3, 0.12), neutral, 360)
+  assert.deepEqual(deliberate.fingers, [3])
+  for (let t = 540; t < 1200; t += 180) assert.equal(g.read(bend(3, 0.12), neutral, t), undefined)
   // A missing frame interval re-primes rather than replaying an unseen movement.
   assert.equal(g.read(neutral, neutral, 1800), undefined)
-  assert.equal(g.read(bend(4, 0.03), neutral, 2000), undefined)
-  assert.deepEqual(g.read(bend(4, 0.067), neutral, 2200).fingers, [4])
+  assert.equal(g.read(bend(4, 0.058), neutral, 2000), undefined)
+  assert.deepEqual(g.read(bend(4, 0.12), neutral, 2200).fingers, [4])
   g.resetInput()
   g.read(neutral, neutral, 2300)
   for (let t = 2400; t < 4000; t += 100)
-    assert.equal(g.read(bend(2, Math.sin(t) * 0.04), neutral, t), undefined)
+    assert.equal(g.read(bend(2, Math.sin(t) * 0.07), neutral, t), undefined)
 })
 
 test('manual play retains downward strums and chord progression survives intervening picks', () => {

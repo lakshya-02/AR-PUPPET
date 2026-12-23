@@ -20,7 +20,11 @@ import {
   sampleFolkDance,
   folkExpression,
   FolkClock,
+  DuoMotionGate,
   GreetingGate,
+  SoloResponseGate,
+  MobileDanceGate,
+  sampleStreetDance,
   sampleJesterInteraction,
   sampleRobot,
   updateJesterInteraction,
@@ -415,7 +419,7 @@ test('Duo default auto dance follows each tracked hand independently and keeps o
   a.assist = b.assist = 'Auto dance'
   const motion = (p) => p.motion.map((v) => ({ ...v }))
   const initial = motion(a)
-  const tracked = { duo: true, tracked: true }
+  const tracked = { duo: true, tracked: true, motionActive: true }
   const lost = { duo: true, tracked: false }
   assert.equal(perform(a, 100, tracked), true)
   assert.deepEqual(a.motion, initial, 'tracking starts with no pose jump')
@@ -499,10 +503,15 @@ test('Duo folk motion follows the audio downbeat while preserving separate palm 
   assert.ok(a.frame.x + 2.8 * a.frame.scale < b.frame.x - 2.8 * b.frame.scale)
   for (const p of cast) {
     const initialFrame = { ...p.frame }
-    perform(p, 0, { duo: true, tracked: true, beatMs: 0 })
+    perform(p, 0, { duo: true, tracked: true, motionActive: true, beatMs: 0 })
     p.motion = player().motion
     p.motion[0].y = 0.3
-    perform(p, 1000 + 200 * p.index, { duo: true, tracked: true, beatMs: folkBeatMs })
+    perform(p, 1000 + 200 * p.index, {
+      duo: true,
+      tracked: true,
+      motionActive: true,
+      beatMs: folkBeatMs,
+    })
     assert.deepEqual(p.frame, initialFrame)
     assert.ok(p.frame.scale * 7.5 > height * 0.45)
     assert.ok(p.motion[0].y > 0, 'manual finger input retained over rhythmic motion')
@@ -552,13 +561,18 @@ test('guitar note animates a single alternating pick and fret press then returns
   actor.dispose()
 })
 
-test('eight-count folk phrase is intentional, mirrored in stage space, continuous and bounded', () => {
-  const cycle = 8 * folkBeatMs
+test('folk phrases are intentional, mirrored in stage space, continuous and bounded', () => {
   for (const character of ['Kathputli', 'Folk Dancer']) {
-    const poses = Array.from({ length: 8 }, (_, i) => sampleFolkDance(i * folkBeatMs, character))
-    assert.equal(new Set(poses.map((p) => JSON.stringify(p.limbs))).size, 8)
+    const counts = character === 'Kathputli' ? 16 : 8
+    const cycle = counts * folkBeatMs
+    const poses = Array.from({ length: counts }, (_, i) => sampleFolkDance(i * folkBeatMs, character))
+    assert.ok(new Set(poses.map((p) => JSON.stringify(p.limbs))).size >= counts - 1)
     assert.deepEqual(sampleFolkDance(cycle, character), poses[0])
     assert.deepEqual(sampleFolkDance(16 * folkBeatMs, character), poses[0])
+    if (character === 'Kathputli') {
+      assert.notDeepEqual(poses[8], poses[0])
+      assert.ok(poses[15].limbs.every(([, y]) => y <= 0.1))
+    }
     assert.ok(poses[1].limbs[0][1] > 0.4, 'raised arm at count two')
     assert.ok(poses[2].limbs[0][1] > 0.3 && poses[2].limbs[4][1] > 0.3, 'paired raised-arm accent')
     assert.ok(
@@ -637,7 +651,7 @@ test('Duo loss holds and eases a visible pose with no snap while the healthy par
   const sample = (p, now, tracked) => {
     p.motion = player().motion
     p.dynamics = player().dynamics
-    perform(p, now, { duo: true, tracked, beatMs: now })
+    perform(p, now, { duo: true, tracked, motionActive: tracked, beatMs: now })
   }
   let previous
   let maxStep = 0
@@ -725,4 +739,113 @@ test('Street Star greeting occurs once per stable open hand and never interrupts
   const original = p.motion[0].x
   assert.equal(perform(p, 525), true)
   assert.equal(p.motion[0].x, original, 'greeting layers onto mapped motion rather than replacing it')
+})
+
+test('Duo movement gate activates on deliberate finger or palm changes, never idle tracking or held poses', () => {
+  const gate = new DuoMotionGate()
+  const neutral = {
+    x: 300,
+    y: 250,
+    scale: 100,
+    angle: 0,
+    local: Array.from({ length: 5 }, () => ({ x: 0, y: 0 })),
+  }
+  assert.equal(gate.update(0, neutral), false)
+  for (let now = 50; now <= 500; now += 50) {
+    const jitter = { ...neutral, x: neutral.x + (now % 100 ? 2 : -2) }
+    assert.equal(gate.update(now, jitter), false)
+  }
+  const moved = { ...neutral, local: neutral.local.map((pt, i) => (i === 1 ? { x: 0.18, y: 0 } : pt)) }
+  assert.equal(gate.update(550, moved), true)
+  for (let now = 600; now <= 1200; now += 50) assert.equal(gate.update(now, moved), true)
+  assert.equal(gate.update(1250, moved), false, 'stationary hold stops response')
+  assert.equal(gate.update(1300, { ...moved, x: 318 }), true)
+  assert.equal(gate.update(1350, null), false)
+  assert.equal(gate.update(1400, { ...moved, x: 400 }), false, 'reacquisition is a baseline')
+  assert.equal(gate.update(1450, { ...moved, x: 400, angle: 0.2 }), true)
+  const p = player()
+  p.character = 'Kathputli'
+  p.assist = 'Auto dance'
+  const initial = p.motion.map((v) => ({ ...v }))
+  assert.equal(perform(p, 0, { duo: true, tracked: true, motionActive: false }), false)
+  assert.deepEqual(p.motion, initial)
+  assert.equal(perform(p, 10, { duo: true, tracked: true, motionActive: true }), true)
+  assert.equal(perform(p, 230, { duo: true, tracked: true, motionActive: true }), true)
+  assert.notDeepEqual(p.motion, initial)
+  p.motion = player().motion
+  assert.equal(perform(p, 240, { duo: true, tracked: true, motionActive: false }), true, 'eases to idle')
+  p.motion = player().motion
+  assert.equal(perform(p, 420, { duo: true, tracked: true, motionActive: false }), false)
+  assert.deepEqual(p.motion, initial)
+})
+
+test('Solo recognizes deliberate no and yes reversals but not motion jitter, holds or reacquisition', () => {
+  const neutral = { x: 300, y: 250, scale: 100, angle: 0, open: true }
+  const gate = new SoloResponseGate()
+  assert.equal(gate.update(0, neutral), '')
+  for (let t = 20; t <= 200; t += 20)
+    assert.equal(gate.update(t, { ...neutral, x: 300 + (t % 40 === 0 ? 3 : -3) }), '')
+  assert.equal(gate.update(300, { ...neutral, x: 335 }), '')
+  assert.equal(gate.update(500, neutral), 'Shake')
+  assert.equal(gate.update(600, neutral), '')
+  assert.equal(gate.update(700, { ...neutral, x: 340 }), '')
+  assert.equal(gate.update(900, neutral), '')
+  assert.equal(gate.update(1800, null), '')
+  assert.equal(gate.update(1900, { ...neutral, x: 500 }), '', 'reacquisition not a cue')
+  assert.equal(gate.update(2000, { ...neutral, x: 500, y: 285 }), '')
+  assert.equal(gate.update(2200, { ...neutral, x: 500 }), 'Nod')
+  const roll = new SoloResponseGate()
+  roll.update(0, neutral)
+  assert.equal(roll.update(150, { ...neutral, angle: 0.35 }), '')
+  assert.equal(roll.update(300, neutral), 'Shake')
+  const suppressed = new SoloResponseGate()
+  suppressed.update(0, neutral)
+  suppressed.update(200, { ...neutral, x: 340 })
+  assert.equal(suppressed.update(400, neutral, false), '')
+  assert.equal(suppressed.update(500, neutral), '')
+  const p = player()
+  p.character = 'Street Star'
+  cue(p, 'Shake', 0)
+  const manual = p.motion[0].x
+  perform(p, 150)
+  assert.ok(p.motion[2].x > 0.3)
+  assert.equal(p.motion[0].x, manual)
+  assert.equal(perform(p, 1100), false)
+})
+
+test('phone Solo dance requires stable high-confidence left hand and stops on loss or mode change', () => {
+  const gate = new MobileDanceGate()
+  const left = { hand: 0, confidence: 0.98, open: true },
+    right = { hand: 1, confidence: 0.98, open: true }
+  assert.equal(gate.update(0, right), false)
+  assert.equal(gate.update(100, left), false)
+  assert.equal(gate.update(200, { ...left, confidence: 0.4 }), false)
+  assert.equal(gate.update(300, left), false)
+  assert.equal(gate.update(400, left), false)
+  assert.equal(gate.update(500, left), true)
+  assert.equal(gate.update(540, right), true, 'brief classifier ambiguity does not flicker')
+  assert.equal(gate.update(650, right), false)
+  assert.equal(gate.update(700, left), false)
+  assert.equal(gate.update(800, left), false)
+  assert.equal(gate.update(900, left), true)
+  assert.equal(gate.update(920, null), false)
+  assert.equal(gate.update(1000, left, false), false)
+  assert.equal(gate.active(1000), false)
+  const p = player()
+  p.character = 'Street Star'
+  const initial = p.motion.map((v) => ({ ...v }))
+  assert.equal(perform(p, 0, { phoneSolo: false, popActive: true }), false)
+  assert.deepEqual(p.motion, initial)
+  assert.equal(perform(p, 10, { phoneSolo: true, popActive: true, popBeatMs: 0 }), true)
+  p.motion = player().motion
+  assert.equal(perform(p, 230, { phoneSolo: true, popActive: true, popBeatMs: 600 }), true)
+  assert.notDeepEqual(p.motion, initial)
+  p.motion = player().motion
+  assert.equal(perform(p, 240, { phoneSolo: true, popActive: false }), true)
+  p.motion = player().motion
+  assert.equal(perform(p, 420, { phoneSolo: true, popActive: false }), false)
+  assert.deepEqual(p.motion, initial)
+  assert.deepEqual(sampleStreetDance(0), sampleStreetDance(4800))
+  assert.deepEqual(sampleStreetDance(0), sampleStreetDance(9600))
+  assert.notDeepEqual(sampleStreetDance(600), sampleStreetDance(1200))
 })

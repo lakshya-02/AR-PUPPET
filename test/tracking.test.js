@@ -42,6 +42,49 @@ test('calibration cancels translation, scale, roll and hand reflection', () => {
   assert.ok(tracker.calibrate())
   assert.deepEqual(tracker.neutral, tracker.pose.local)
 })
+test('large finger steps and palm motion respond promptly without accelerating unrelated jitter', () => {
+  for (const interval of [16, 33, 66]) {
+    const tracker = new Tracker()
+    const neutral = read(hand())
+    tracker.update(neutral, 0, 0.35)
+    const step = {
+      ...neutral,
+      x: neutral.x + neutral.scale * 0.4,
+      local: neutral.local.map((p, i) => ({
+        ...p,
+        x: p.x + (i === 2 ? 0.42 : 0.013),
+      })),
+    }
+    tracker.update(step, interval, 0.35)
+    const originalAlpha = 1 - Math.exp(-interval / (6 + 0.35 * 85))
+    const fast = (tracker.pose.local[2].x - neutral.local[2].x) / 0.42
+    assert.ok(fast > originalAlpha, 'adaptive finger follows first observation faster')
+    assert.ok(fast >= 1 - Math.exp(-interval / 18), 'sub-18ms effective time constant')
+    near((tracker.pose.x - neutral.x) / (neutral.scale * 0.4), fast)
+    near((tracker.pose.local[1].x - neutral.local[1].x) / 0.013, originalAlpha)
+    tracker.update(neutral, interval * 2, 0.35)
+    assert.ok(tracker.pose.local[2].x >= neutral.local[2].x)
+    assert.ok(tracker.pose.local[2].x < neutral.local[2].x + 0.42)
+    for (let i = 3; i <= 14; i++) tracker.update(neutral, i * interval, 0.35)
+    assert.ok(Math.abs(tracker.pose.local[2].x - neutral.local[2].x) < 0.005)
+  }
+})
+
+test('regular acquired frames smooth identically despite variable worker delivery intervals', () => {
+  const a = new Tracker(),
+    b = new Tracker()
+  const pose = read(hand())
+  a.update(pose, 20, 0.35, 0)
+  b.update(pose, 80, 0.35, 0)
+  for (let i = 1; i <= 5; i++) {
+    const next = read(hand(i * 14))
+    a.update(next, i * 33 + 20, 0.35, i * 33)
+    b.update(next, i * 33 + 80 + (i % 2 ? 20 : 0), 0.35, i * 33)
+    near(a.pose.x, b.pose.x)
+    assert.equal(b.opacity(b.lastSeen), 1)
+  }
+})
+
 test('each finger moves only its assigned part, swapping preserves one-to-one mapping', () => {
   const swapped = remap(mapping, 1, 2)
   assert.deepEqual(swapped, [0, 2, 1, 3, 4])

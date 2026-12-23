@@ -64,7 +64,7 @@ try {
   assert.equal(await $('#more-tools').evaluate((details) => details.open), false)
   assert.ok(await $('#advanced').isHidden())
   await $('#more-tools > summary').click()
-  await $('#advanced summary').click()
+  await $('#advanced > summary').click()
   await $('#assist').selectOption('Dance')
   await $('#preset').selectOption('Classic Wooden Marionette')
   await $('#panel').click()

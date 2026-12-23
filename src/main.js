@@ -3,6 +3,7 @@ import './style.css'
 import { track } from './capture.js'
 import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
 import { Timeline } from './timeline.js'
+import { SoloPop, popBeatMs } from './pop.js'
 import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
@@ -27,7 +28,10 @@ import {
   createJesterInteraction,
   autoDanceEligible,
   FolkClock,
+  DuoMotionGate,
   GreetingGate,
+  SoloResponseGate,
+  MobileDanceGate,
   jesterHands,
   perform,
   recognize,
@@ -61,8 +65,11 @@ const camera = $('#camera'),
 let session, render, animation, feedback, recording, recordingUrl, sequenceUrl, cleanBeforeRecording
 const audio = new AudioEngine()
 const folkClock = new FolkClock()
+const popClock = new FolkClock()
+const soloPop = new SoloPop()
 let frames = 0,
   detections = 0,
+  trackingMs = 0,
   physicsMs = 0,
   since = 0,
   debugTimer
@@ -71,7 +78,7 @@ $('#debug').onchange = () => {
   metrics.hidden = !$('#debug').checked
   if (metrics.hidden) return
   since = performance.now()
-  frames = detections = physicsMs = 0
+  frames = detections = trackingMs = physicsMs = 0
   metrics.textContent = 'Measuring…'
   debugTimer = setInterval(report, 1000)
 }
@@ -81,6 +88,7 @@ function report() {
   const count = stageCast.cast.filter((p) => p.hand.tracking).length
   metrics.textContent = [
     (frames / seconds).toFixed(1) + ' FPS · ' + (detections / seconds).toFixed(1) + ' Hz tracking',
+    (trackingMs / Math.max(1, detections)).toFixed(1) + ' ms capture + inference',
     count + ' hands · ' + (physicsMs / Math.max(1, frames)).toFixed(3) + ' ms physics',
     ...stageCast.cast.map(
       (p) =>
@@ -96,7 +104,7 @@ function report() {
     ),
   ].join('\n')
   since = now
-  frames = detections = physicsMs = 0
+  frames = detections = trackingMs = physicsMs = 0
 }
 const preview = [
   [-2.76, 3.38],
@@ -119,7 +127,11 @@ function defaults(index) {
     savedAnimations: new Map(),
     assist: 'Manual',
     folkState: null,
+    duoMotion: new DuoMotionGate(),
     greeting: new GreetingGate(),
+    soloResponse: new SoloResponseGate(),
+    mobileDance: new MobileDanceGate(),
+    popState: null,
     action: '',
     started: -Infinity,
     specialtyStarted: null,
@@ -164,7 +176,11 @@ function clearHands(preserveGreeting = false) {
     p.guitar.resetInput()
     p.guitar.lastHit = -Infinity
     p.folkState = null
+    p.duoMotion = new DuoMotionGate()
     if (!preserveGreeting) p.greeting = new GreetingGate()
+    p.soloResponse = new SoloResponseGate()
+    p.mobileDance = new MobileDanceGate()
+    p.popState = null
     p.gesture = p.action = ''
     p.started = -Infinity
     p.specialtyStarted = p.specialtyTime = null
@@ -271,7 +287,7 @@ function updateStroke(player, now) {
       : 0
   if (elapsed < 460) schedule()
 }
-function prepare(p, w, h, now, beatMs) {
+function prepare(p, w, h, now, beatMs, popActive, popElapsed) {
   const { hand, mapping, sensitivity } = p
   p.now = now
   p.jesterLive = false
@@ -279,6 +295,7 @@ function prepare(p, w, h, now, beatMs) {
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
     p.folkState = null
+    p.popState = null
     p.wasAuthored = true
     p.specialtyStarted = p.specialtyTime = null
     resetJesterInteraction(p.jesterInteraction)
@@ -355,6 +372,11 @@ function prepare(p, w, h, now, beatMs) {
     perform(p, now, {
       duo: stageCast.duo,
       tracked: liveTracked(p, now),
+      motionActive: p.duoMotion.active(now),
+      phoneSolo: stageCast.phone && stageCast.mode === 'Solo',
+      popActive,
+      popBeatMs: popElapsed,
+      popPeriodMs: popBeatMs,
       beatMs,
       stageWidth: w,
       stageHeight: h,
@@ -400,8 +422,27 @@ function draw(now) {
       stageCast.cast.every((p) => autoDanceEligible(p, { duo: true, tracked: liveTracked(p, now) })),
     beatMs,
   )
-  for (const p of stageCast.cast) prepare(p, w, h, now, beatMs)
+  const popActive =
+    !document.hidden &&
+    stageCast.phone &&
+    stageCast.mode === 'Solo' &&
+    liveTracked(selected(), now) &&
+    !selected().animation.active &&
+    !selected().action &&
+    selected().mobileDance.active(now)
+  const popElapsed = popActive ? popClock.sample(now) : 0
+  if (popActive && !$('#mute').checked) soloPop.update(audio.ctx, audio.output, popElapsed)
+  else soloPop.stop()
+  if (!popActive) popClock.reset()
+  for (const p of stageCast.cast) prepare(p, w, h, now, beatMs, popActive, popElapsed)
   render(w, h, stageCast.cast, $('#warm').checked, quality.performance(now, $('#quality').value))
+  const response =
+    stageCast.mode === 'Solo'
+      ? popActive
+        ? 'Dance'
+        : { Wave: 'Hi', Shake: 'No', Nod: 'Yes' }[selected().action]
+      : ''
+  if (status.dataset.response !== (response || '')) status.dataset.response = response || ''
   recording?.capture(now)
   if (recording) schedule()
   for (const p of stageCast.cast) drawStrings(p, h)
@@ -662,6 +703,7 @@ async function soundOn() {
     const enabling = audio.enable()
     setVolume()
     if (!(await enabling)) return false
+    if (stageCast.phone && stageCast.mode === 'Solo') soloPop.prepare(audio.ctx)
     return true
   } catch {
     stopAudio()
@@ -901,41 +943,27 @@ function updateStageToolsPlacement() {
   holder.hidden = !external
 }
 portraitTools.addEventListener('change', updateStageToolsPlacement)
-function updateBasicControls() {
-  const move = (control, basic, advanced, primary) => {
-    const destination = primary ? basic : advanced
-    if (!control || !basic || !advanced) return
-    const focused = control.contains(document.activeElement) ? document.activeElement : null
-    destination.hidden = false
-    if (control.parentElement !== destination) {
-      destination.append(control)
-      focused?.focus({ preventScroll: true })
-    }
-    ;(primary ? advanced : basic).hidden = true
-  }
-  move(
-    $('#assist').closest('label'),
-    $('#basic-motion-slot'),
-    $('#advanced-motion-slot'),
-    stageCast.mode !== 'Music',
-  )
-  move(
-    $('#audio-controls'),
-    $('#basic-audio-slot'),
-    $('#advanced-audio-slot'),
-    stageCast.mode !== 'Solo',
-  )
+function updateModeGuides() {
   const guide = $('#mode-guide')
   if (guide)
     guide.textContent = {
-      Solo: 'Open your palm to say hello.',
+      Solo: stageCast.phone ? 'Right hand greets. Left hand dances.' : 'Open your palm to say hello.',
       Music: 'Move any finger to play.',
       Duo: 'Raise both hands to dance together.',
+    }[stageCast.mode]
+  const description = $('#cast-description')
+  if (description)
+    description.textContent = {
+      Solo: stageCast.phone
+        ? 'Show your right palm to greet or nod; show your left to dance.'
+        : 'Open your palm to say hello, then move your fingers to perform.',
+      Music: 'Move any finger in any direction to play a tune.',
+      Duo: 'Raise both hands to start a folk dance; move to lead it.',
     }[stageCast.mode]
 }
 function refresh() {
   updateStageToolsPlacement()
-  updateBasicControls()
+  updateModeGuides()
   const active = selected()
   selects.forEach((select, i) => (select.value = active.mapping[i]))
   for (const p of players) {
@@ -1003,10 +1031,16 @@ function setMode(name, transition = null, unlock = true) {
   const { previous, changed, castChanged } = transition || stageCast.switch(name)
   if (changed) {
     folkClock.reset()
+    popClock.reset()
+    soloPop.stop()
     audio.autoBacking(false)
     for (const p of players) {
       p.folkState = null
+      p.duoMotion = new DuoMotionGate()
       p.greeting = new GreetingGate()
+      p.soloResponse = new SoloResponseGate()
+      p.mobileDance = new MobileDanceGate()
+      p.popState = null
       p.specialtyStarted = p.specialtyTime = null
       resetJesterInteraction(p.jesterInteraction)
     }
@@ -1022,7 +1056,8 @@ function setMode(name, transition = null, unlock = true) {
   if (
     unlock &&
     (((changed || name === 'Music') && stageCast.cast.some((p) => p.character === 'Guitarist')) ||
-      name === 'Duo')
+      name === 'Duo' ||
+      (name === 'Solo' && stageCast.phone))
   )
     soundOn()
   if (!session) status.textContent = 'Camera off'
@@ -1213,6 +1248,8 @@ cameraSource.onchange = () => {
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
 function disconnect(preserveGreeting = false) {
+  soloPop.stop()
+  popClock.reset()
   audio.autoBacking(false)
   voice?.stop()
   if (session && recording) void stopRecording()
@@ -1227,6 +1264,8 @@ function disconnect(preserveGreeting = false) {
   clearHands(preserveGreeting)
 }
 function stopAudio() {
+  soloPop.dispose()
+  popClock.reset()
   audio.stop()
   $('#backing').checked = false
 }
@@ -1247,8 +1286,9 @@ function stop(error) {
   refresh()
 }
 
-function onHands(hands, sourceWidth, sourceHeight) {
+function onHands(hands, sourceWidth, sourceHeight, processingMs, sampleTime) {
   detections++
+  trackingMs += processingMs
   const poses = observations(hands, sourceWidth, sourceHeight)
   const now = performance.now()
   const matches = assign(
@@ -1260,7 +1300,12 @@ function onHands(hands, sourceWidth, sourceHeight) {
   let count = 0
   for (const player of stageCast.cast) {
     const hand = player.hand
-    hand.accept(matches[player.index], now, player.smoothing / 100)
+    hand.accept(matches[player.index], now, player.smoothing / 100, sampleTime)
+    if (stageCast.duo)
+      player.duoMotion.update(
+        now,
+        hand.tracking && hand.neutral && !hand.recovering && !player.animation.active ? hand.pose : null,
+      )
     if (!hand.tracking) {
       player.guitar.resetInput()
       resetJesterInput(player.jesterInteraction)
@@ -1279,17 +1324,26 @@ function onHands(hands, sourceWidth, sourceHeight) {
         player.gesture = gesture
       }
     }
-    if (
-      stageCast.mode === 'Solo' &&
-      player.character === 'Street Star' &&
-      player.greeting.update(now, {
-        tracked: hand.tracking && !!hand.neutral && !hand.recovering,
+    if (stageCast.mode === 'Solo' && player.character === 'Street Star') {
+      const tracked = hand.tracking && !!hand.neutral && !hand.recovering
+      const allowed =
+        !player.animation.active && !player.action && !player.gesture && now - player.started > 1050
+      if (stageCast.phone) player.mobileDance.update(now, tracked ? hand.pose : null, allowed)
+      const responseHand =
+        tracked && (!stageCast.phone || (hand.pose.hand === 1 && hand.pose.confidence >= 0.8))
+      const greeting = player.greeting.update(now, {
+        tracked: responseHand,
         open: !!hand.pose?.open,
-        allowed:
-          !player.animation.active && !player.action && !player.gesture && now - player.started > 1050,
+        allowed,
       })
-    )
-      act(player, 'Wave', now)
+      if (greeting) act(player, 'Wave', now)
+      const response = player.soloResponse.update(
+        now,
+        responseHand ? hand.pose : null,
+        allowed && !greeting,
+      )
+      if (response) act(player, response, now)
+    }
   }
   stage.classList.toggle('tracked', count > 0)
   updateCalibration()
@@ -1386,8 +1440,8 @@ async function start(previous = null, recovering = null, deviceId = null, side =
           flip.setAttribute('aria-label', flip.title)
         })
       },
-      (hands, width, height) => {
-        if (session === current) onHands(hands, width, height)
+      (hands, width, height, processingMs, sampleTime) => {
+        if (session === current) onHands(hands, width, height, processingMs, sampleTime)
       },
       () => {
         if (session === current) stop('Hand tracking failed. Check your connection and start again.')
@@ -1420,7 +1474,7 @@ flip.onclick = () => {
 camera.onclick = () => {
   if (session) return stop()
   folkClock.reset()
-  if (stageCast.duo) soundOn()
+  if (stageCast.duo || (stageCast.phone && stageCast.mode === 'Solo')) soundOn()
   start()
 }
 document.addEventListener('visibilitychange', () => {

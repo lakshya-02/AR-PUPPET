@@ -44,6 +44,8 @@ const fingerPhrases = [
 ]
 const holds = [1.0, 0.64, 0.68, 0.74, 0.86]
 const accents = [0.12, 0, 0.075, 0.025]
+const guidedNoteSpacing = 165
+const guidedIntentLifetime = 200
 const angleDistance = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 export function noteName(midi) {
   return (
@@ -100,11 +102,18 @@ export class Guitar {
     )
     const input = this.melodyInput
     if (!input || now < input.time || now - input.time > 450) {
-      this.melodyInput = { anchors: snapshot(), previous: snapshot(), angles, time: now, struck: [] }
+      this.melodyInput = {
+        anchors: snapshot(),
+        previous: snapshot(),
+        angles,
+        time: now,
+        pending: new Map(),
+        strokes: [],
+      }
       return
     }
     input.time = now
-    const threshold = 0.11 / this.sensitivity
+    const threshold = 0.17 / this.sensitivity
     const moved = []
     for (let i = 0; i < local.length; i++) {
       const point = local[i],
@@ -112,22 +121,37 @@ export class Guitar {
       const dx = point.x - anchor.x,
         dy = point.y - anchor.y
       const distance = Math.hypot(dx, dy)
-      const px = input.previous[i].x - anchor.x,
-        py = input.previous[i].y - anchor.y
-      const priorDistance = Math.hypot(px, py)
-      // A smaller excursion is enough when two successive observations
-      // deliberately travel in the same direction. Static poses and
-      // alternating sub-threshold camera noise do not accumulate.
-      const coherent =
-        priorDistance >= 0.023 / this.sensitivity &&
-        distance >= 0.079 / this.sensitivity &&
-        distance - priorDistance >= 0.016 / this.sensitivity &&
-        dx * px + dy * py > 0.8 * distance * priorDistance
+      const previous = input.previous[i]
       input.previous[i] = { x: point.x, y: point.y }
+      const stroke = input.strokes[i]
+      if (stroke) {
+        // Tracking smooths a single physical pick over several frames. Treat
+        // its monotonic tail as part of that pick, not another queued note.
+        const quiet = Math.hypot(point.x - previous.x, point.y - previous.y) <= threshold * 0.08
+        stroke.quiet = quiet ? stroke.quiet + 1 : 0
+        if (stroke.quiet >= 2) {
+          input.strokes[i] = null
+          input.anchors[i] = input.previous[i]
+          continue
+        }
+        if (dx * stroke.x + dy * stroke.y >= 0.76 * distance) {
+          input.anchors[i] = input.previous[i]
+          continue
+        }
+      }
+      const px = previous.x - anchor.x,
+        py = previous.y - anchor.y
+      const priorDistance = Math.hypot(px, py)
+      // A controlled medium excursion can arrive over two camera samples.
+      // Tiny motion stays silent even if its first few samples agree.
+      const coherent =
+        priorDistance >= 0.055 / this.sensitivity &&
+        distance >= 0.14 / this.sensitivity &&
+        distance - priorDistance >= 0.024 / this.sensitivity &&
+        dx * px + dy * py > 0.8 * distance * priorDistance
       if (distance >= threshold || coherent) {
-        // Rebase on every meaningful excursion, even during debounce. A held
-        // pose cannot become a delayed note when the shared cooldown expires.
-        input.anchors[i] = { x: point.x, y: point.y }
+        input.anchors[i] = input.previous[i]
+        input.strokes[i] = { x: dx / distance, y: dy / distance, quiet: 0 }
         moved.push({ finger: i, travel: distance })
       }
     }
@@ -144,14 +168,27 @@ export class Guitar {
       }
     }
     // Whole-hand turns are a gentle chord accent only if no individual
-    // finger moved. A common event window limits polyphony, while each
-    // finger has its own cooldown so alternating fingers feel responsive.
+    // finger moved. Play the first pick immediately, then allow a short
+    // collection window so two fast picks can land together instead of
+    // advancing the chord on every camera sample.
     if (!moved.length && rotation) moved.push({ finger: 1, travel: rotation })
-    if (now - this.lastHit < 85) return
-    const selected = moved
-      .filter(({ finger }) => now - (input.struck[finger] ?? -Infinity) >= 125)
-      .sort((a, b) => b.travel - a.travel || a.finger - b.finger)
+    const cooling = now - this.lastHit < guidedNoteSpacing
+    // A broad change just after a strike is usually the same hand action,
+    // not five new notes. Rebase it above without queueing an echo.
+    if (!cooling || moved.length <= 2) {
+      for (const hit of moved) {
+        const queuedAt = input.pending.get(hit.finger)?.queuedAt ?? now
+        input.pending.set(hit.finger, { ...hit, at: now, queuedAt })
+      }
+    }
+    if (cooling) return
+    const selected = [...input.pending.values()]
+      .filter(({ at }) => now - at <= guidedIntentLifetime)
+      // Oldest distinct picks first, strongest first when simultaneous.
+      // Equal-size rapid gestures should not starve the higher fingers.
+      .sort((a, b) => a.queuedAt - b.queuedAt || b.travel - a.travel || a.finger - b.finger)
       .slice(0, 2)
+    input.pending.clear()
     if (!selected.length) return
     const bar = Math.floor(this.melodyStep / 4) % fingerPhrases.length
     const beat = this.melodyStep % 4
@@ -160,7 +197,6 @@ export class Guitar {
     let travel = 0
     let duration = 0
     for (const { finger, travel: distance } of selected) {
-      input.struck[finger] = now
       const notes = phrase[finger]
       pitches.push(
         ...(finger === 1 ? (beat === 3 ? [...notes].reverse() : notes) : [notes[beat % notes.length]]),

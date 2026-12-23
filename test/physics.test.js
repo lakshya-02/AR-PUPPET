@@ -300,3 +300,44 @@ test('forward pitch may loosen Auto motion but upright screen roll stays in comp
   for (let i = 120; i < 180; i++) sim.hangDepth(Math.PI / 2, (i * 1000) / 60, true)
   assert.ok(sim.hangingDepth > 0.95)
 })
+
+test('taut string control tracks rapid finger pulls while torso gravity remains independent', () => {
+  const limits = [
+    ['Classic Wooden Marionette', 0.31, 0.15],
+    ['Natural Swing', 0.25, 0.22],
+    ['Loose Ragdoll', 0.2, 0.42],
+  ]
+  for (const [name, first, errLimit] of limits) {
+    const sim = new Springs(),
+      config = settings(name)
+    const targets = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    const speed = characters['Street Star'].speed
+    for (let i = 0; i < 120; i++) sim.advance(targets, frame, (i * 1000) / 60, config, speed)
+    const sag = sim.bob
+    targets[0].x = 0.5
+    let peak = 0
+    for (let i = 120; i < 180; i++) {
+      const x = sim.advance(targets, frame, (i * 1000) / 60, config, speed)[0].x
+      if (i === 120) assert.ok(x > first, name + ' first frame ' + x)
+      peak = Math.max(peak, x)
+    }
+    assert.ok(peak < 0.68)
+    let error = 0
+    for (let i = 180; i < 360; i++) {
+      targets[0].x = 0.65 * Math.sin(((i - 180) * 2 * Math.PI * 3) / 60)
+      const motion = sim.advance(targets, frame, (i * 1000) / 60, config, speed)
+      error += (motion[0].x - targets[0].x) ** 2
+      assert.ok(Math.abs(motion[0].x) <= 1.3)
+    }
+    assert.ok(
+      Math.sqrt(error / 180) < errLimit,
+      name + ' rapid tracking error ' + Math.sqrt(error / 180),
+    )
+    for (let i = 360; i < 720; i++) {
+      targets[0].x = 0
+      sim.advance(targets, frame, (i * 1000) / 60, config, speed)
+    }
+    assert.ok(Math.abs(sim.motion[0].x) < 0.001)
+    assert.ok(Math.abs(sim.bob - sag) < 0.001, 'torso gravity still settles independently')
+  }
+})
