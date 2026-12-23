@@ -43,6 +43,10 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. On anot
 
 [User guide](docs/USER_GUIDE.md) · [Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Security and privacy](SECURITY.md) · [Deployment](docs/DEPLOYMENT.md)
 
+## Music credit
+
+Duo uses [music-Udaipur-Shilpgram-4](https://freesound.org/people/xserra/sounds/94004/) by xserra, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The recording was trimmed, looped and gain-adjusted. See [full attribution](public/audio/ATTRIBUTION.txt).
+
 ## License
 
 Puppet Studio’s original source code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use requires separate permission. The license does not cover the generated demo, model weights, trademarks or third-party assets. See [credits and third-party notices](docs/USER_GUIDE.md#rights-and-assets).
