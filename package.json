@@ -13,7 +13,7 @@
     "test:layout": "node checks/layout.js",
     "format:check": "prettier --check .",
     "lint": "oxlint --deny-warnings src checks test vite.config.js public/theme.js",
-    "typecheck": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 src/quality.js src/capture.js src/recording.js src/animation.js public/theme.js",
+    "typecheck": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 src/quality.js src/capture.js src/recording.js src/animation.js src/timeline.js src/stage-cast.js public/theme.js",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

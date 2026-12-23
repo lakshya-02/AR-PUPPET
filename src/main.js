@@ -1,17 +1,9 @@
 import { openCamera, release, cameras } from './camera.js'
 import './style.css'
 import { track } from './capture.js'
-import {
-  capturePose,
-  cloneSequence,
-  createSequence,
-  defaultTransition,
-  keyframeTime,
-  maximumKeyframes,
-  parseSequence,
-  sampleSequence,
-  sequenceDuration,
-} from './animation.js'
+import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
+import { Timeline } from './timeline.js'
+import { StageCast, soloCharacter } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
@@ -54,11 +46,11 @@ $('#debug').onchange = () => {
 function report() {
   const now = performance.now()
   const seconds = (now - since) / 1000
-  const count = cast.filter((p) => p.hand.tracking).length
+  const count = stageCast.cast.filter((p) => p.hand.tracking).length
   metrics.textContent = [
     (frames / seconds).toFixed(1) + ' FPS · ' + (detections / seconds).toFixed(1) + ' Hz tracking',
     count + ' hands · ' + (physicsMs / Math.max(1, frames)).toFixed(3) + ' ms physics',
-    ...cast.map(
+    ...stageCast.cast.map(
       (p) =>
         p.name +
         ' · side ' +
@@ -74,9 +66,6 @@ function report() {
   since = now
   frames = detections = physicsMs = 0
 }
-let mode = 'Solo',
-  duo = false,
-  editing = 0
 const preview = [
   [-2.76, 3.38],
   [-1.46, 3.82],
@@ -86,31 +75,15 @@ const preview = [
 ]
 const neutral = preview.map(([x, y]) => ({ x: x / 3, y: y / 3 }))
 
-function createAnimationState(character) {
-  const sequence = createSequence(character)
-  return {
-    sequence,
-    history: [cloneSequence(sequence)],
-    historyIndex: 0,
-    selectedIndex: -1,
-    defaultDurationMs: defaultTransition,
-    playheadMs: 0,
-    playbackStartMs: 0,
-    startedAt: 0,
-    active: false,
-    playing: false,
-  }
-}
-
 function defaults(index) {
-  const character = index ? 'Folk Dancer' : 'Street Star'
+  const character = soloCharacter(index)
   return {
     index,
     parts: null,
     name: index ? 'B' : 'A',
     guitar: new Guitar(),
     character,
-    animation: createAnimationState(character),
+    animation: new Timeline(character),
     savedAnimations: new Map(),
     assist: 'Manual',
     action: '',
@@ -130,16 +103,15 @@ function defaults(index) {
   }
 }
 const players = [0, 1].map((index) => ({ ...defaults(index), hand: new Hand() }))
-const selected = () => players[editing]
-let cast = [players[0]]
+const stageCast = new StageCast(players)
+const selected = () => stageCast.selected
 let voice, voiceTarget
 function setPlayerCharacter(player, character) {
   voice?.stop()
   if (player.animation.sequence.character !== character) {
-    player.animation.playing = false
-    player.animation.active = false
+    player.animation.live()
     player.savedAnimations.set(player.animation.sequence.character, player.animation)
-    player.animation = player.savedAnimations.get(character) || createAnimationState(character)
+    player.animation = player.savedAnimations.get(character) || new Timeline(character)
   }
   if (player.character !== character || player.animation.sequence.character !== character) {
     player.specialtyStarted = player.specialtyTime = null
@@ -234,21 +206,15 @@ for (const player of players)
   })
 
 function previewFrame(player, w, h) {
-  const compact = w < 580 || duo
-  const scale = Math.min(w / (duo ? 13.3 : 6.6), h / (compact ? 10.4 : 9))
-  const x = duo ? w * (player.index ? 0.75 : 0.25) : w / 2 + (compact ? 0 : scale * 0.23),
+  const compact = w < 580 || stageCast.duo
+  const scale = Math.min(w / (stageCast.duo ? 13.3 : 6.6), h / (compact ? 10.4 : 9))
+  const x = stageCast.duo ? w * (player.index ? 0.75 : 0.25) : w / 2 + (compact ? 0 : scale * 0.23),
     y = h * (compact ? 0.463 : 0.5)
   const markers = player.dots.map((pt) => ({ x: x + pt.x * scale * 3, y: y + pt.y * scale * 3 }))
   return { x, y, scale, angle: 0, side: 1, markers }
 }
 function schedule() {
   if (!animation) animation = requestAnimationFrame(draw)
-}
-function advancePlayback(state, now) {
-  if (!state.playing) return
-  const total = sequenceDuration(state.sequence)
-  state.playheadMs = Math.min(total, state.playbackStartMs + now - state.startedAt)
-  if (state.playheadMs >= total) state.playing = false
 }
 function updateStroke(player, now) {
   if (player.character !== 'Guitarist') return
@@ -266,7 +232,7 @@ function prepare(p, w, h, now) {
   if (state.active && state.sequence.keyframes.length) {
     p.wasAuthored = true
     p.specialtyStarted = p.specialtyTime = null
-    advancePlayback(state, now)
+    state.advance(now)
     const pose = sampleSequence(state.sequence, state.playheadMs, w, h)
     p.preview = !session
     p.alpha = 1
@@ -274,7 +240,7 @@ function prepare(p, w, h, now) {
     p.motion = pose.motion
     Object.assign(dynamics, pose.secondary)
     p.toward =
-      duo && players[1 - p.index].frame
+      stageCast.duo && players[1 - p.index].frame
         ? Math.sign(players[1 - p.index].frame.x - p.frame.x) * p.frame.side
         : 1
     updateStroke(p, now)
@@ -323,7 +289,7 @@ function prepare(p, w, h, now) {
   p.motion = dynamics.advance(motion, p.frame, now, p.physics, characters[p.character]?.speed || 1)
   if (!metrics.hidden) physicsMs += performance.now() - began
   const other = players[1 - p.index]
-  p.toward = duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
+  p.toward = stageCast.duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
   if (perform(p, now)) schedule()
   if (dynamics.moving) schedule()
 }
@@ -333,13 +299,13 @@ function draw(now) {
   const w = stage.clientWidth,
     h = stage.clientHeight
   if (!w || !h) return
-  for (const p of cast) prepare(p, w, h, now)
-  render(w, h, cast, $('#warm').checked, quality.performance(now, $('#quality').value))
+  for (const p of stageCast.cast) prepare(p, w, h, now)
+  render(w, h, stageCast.cast, $('#warm').checked, quality.performance(now, $('#quality').value))
   recording?.capture(now)
   if (recording) schedule()
-  for (const p of cast) drawStrings(p, h)
+  for (const p of stageCast.cast) drawStrings(p, h)
   frames++
-  const label = cast
+  const label = stageCast.cast
     .filter((p) => p.character === 'Guitarist')
     .map((p) => p.name + ' · ' + (now - p.guitar.lastHit < 450 ? p.guitar.lastEvent : p.guitar.chord))
     .join('    ')
@@ -347,14 +313,14 @@ function draw(now) {
   if ($('#note').hidden !== !label) $('#note').hidden = !label
   $('#note').classList.toggle(
     'playing',
-    cast.some((p) => now - p.guitar.lastHit < 230),
+    stageCast.cast.some((p) => now - p.guitar.lastHit < 230),
   )
   updateAnimationUI()
 }
 function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
   const size = session
     ? clamp((frame?.scale || 0) * 0.34, 9, 20)
-    : clamp(frame.scale * 0.3, duo ? 12 : 16, 34)
+    : clamp(frame.scale * 0.3, stageCast.duo ? 12 : 16, 34)
   handles.forEach(({ button, line, pin }, i) => {
     button.style.opacity = line.style.opacity = pin.style.opacity = alpha
     if (!alpha) return
@@ -390,10 +356,7 @@ function renderKeyframes(state) {
     button.setAttribute('aria-label', label)
     button.setAttribute('aria-pressed', String(index === state.selectedIndex))
     button.onclick = () => {
-      state.selectedIndex = index
-      state.playheadMs = time
-      state.active = true
-      state.playing = false
+      state.select(index)
       animationStatus(label + ' selected.')
       updateAnimationUI()
       schedule()
@@ -434,8 +397,8 @@ function updateAnimationUI() {
   $('#pose-duration').disabled = !sequence.keyframes.length && !!session && !player.hand.tracking
   $('#delete-pose').disabled = state.selectedIndex < 0
   $('#clear-animation').disabled = !sequence.keyframes.length
-  $('#undo-animation').disabled = state.historyIndex <= 0
-  $('#redo-animation').disabled = state.historyIndex >= state.history.length - 1
+  $('#undo-animation').disabled = !state.canUndo
+  $('#redo-animation').disabled = !state.canRedo
   $('#save-sequence').disabled = !sequence.keyframes.length
   for (const actor of players)
     actor.handles.forEach(({ button }) => {
@@ -445,66 +408,16 @@ function updateAnimationUI() {
 function animationStatus(text) {
   $('#animation-status').textContent = text
 }
-function commitSequence(player, next, selectedIndex = next.keyframes.length - 1) {
-  const state = player.animation
-  state.history = state.history.slice(0, state.historyIndex + 1)
-  state.sequence = cloneSequence(next)
-  state.history.push(cloneSequence(next))
-  if (state.history.length > 40) state.history.shift()
-  state.historyIndex = state.history.length - 1
-  state.selectedIndex = selectedIndex
-  state.playheadMs = selectedIndex >= 0 ? keyframeTime(state.sequence, selectedIndex) : 0
-  state.playing = false
-  state.active = false
-  updateAnimationUI()
-  schedule()
-}
-function restoreSequenceHistory(player, index) {
-  const state = player.animation
-  state.historyIndex = index
-  state.sequence = cloneSequence(state.history[index])
-  state.selectedIndex = Math.min(state.selectedIndex, state.sequence.keyframes.length - 1)
-  state.playheadMs = state.selectedIndex >= 0 ? keyframeTime(state.sequence, state.selectedIndex) : 0
-  state.playing = false
-  state.active = false
-  updateAnimationUI()
-  schedule()
-}
-function transitionLength() {
-  const duration = Number($('#pose-duration').value)
-  if (!Number.isInteger(duration) || duration < 250 || duration > 10000)
-    throw new Error('Transition length must be between 250 and 10,000 ms.')
-  return duration
-}
 $('#capture-pose').onclick = () => {
   const player = selected()
   const state = player.animation
   try {
-    if (state.sequence.keyframes.length >= maximumKeyframes)
-      throw new Error(`A sequence can contain at most ${maximumKeyframes} poses.`)
-    const duration = transitionLength()
-    const sampled =
-      state.active && state.sequence.keyframes.length
-        ? sampleSequence(state.sequence, state.playheadMs, stage.clientWidth, stage.clientHeight)
-        : null
-    const pose = capturePose(
-      {
-        character: player.character,
-        frame: sampled?.frame || player.frame,
-        motion: sampled?.motion || player.motion,
-        dynamics: sampled?.secondary || player.dynamics,
-      },
-      stage.clientWidth,
-      stage.clientHeight,
-      duration,
+    const duration = Number($('#pose-duration').value)
+    state.capture(player, stage.clientWidth, stage.clientHeight, duration)
+    schedule()
+    animationStatus(
+      `Pose ${state.sequence.keyframes.length} captured. Move the puppet and capture another.`,
     )
-    const next = cloneSequence(state.sequence)
-    if (next.keyframes.length) next.keyframes.at(-1).durationMs = duration
-    next.keyframes.push(pose)
-    state.defaultDurationMs = duration
-    commitSequence(player, next)
-    state.playheadMs = sequenceDuration(state.sequence)
-    animationStatus(`Pose ${next.keyframes.length} captured. Move the puppet and capture another.`)
     updateAnimationUI()
   } catch (error) {
     animationStatus(error instanceof Error ? error.message : 'Could not capture this pose.')
@@ -514,17 +427,8 @@ $('#pose-duration').onchange = () => {
   const player = selected()
   const state = player.animation
   try {
-    const duration = transitionLength()
-    state.defaultDurationMs = duration
-    if (state.selectedIndex >= 0) {
-      const next = cloneSequence(state.sequence)
-      next.keyframes[state.selectedIndex].durationMs = duration
-      const playhead = state.playheadMs
-      const wasPreviewing = state.active
-      commitSequence(player, next, state.selectedIndex)
-      state.playheadMs = Math.min(playhead, sequenceDuration(state.sequence))
-      state.active = wasPreviewing
-    }
+    state.setDuration(Number($('#pose-duration').value))
+    schedule()
     animationStatus('Transition length updated.')
     updateAnimationUI()
   } catch (error) {
@@ -534,61 +438,47 @@ $('#pose-duration').onchange = () => {
 }
 $('#playhead').oninput = (event) => {
   const state = selected().animation
-  state.playheadMs = Number(event.target.value)
-  state.playing = false
-  state.active = state.sequence.keyframes.length > 0
+  state.seek(Number(event.target.value))
   updateAnimationUI()
   schedule()
 }
 $('#play-animation').onclick = () => {
   const state = selected().animation
-  if (state.playing) {
-    advancePlayback(state, performance.now())
-    state.playing = false
-  } else if (state.sequence.keyframes.length > 1) {
-    const total = sequenceDuration(state.sequence)
-    if (state.playheadMs >= total) state.playheadMs = 0
-    state.active = true
-    state.playing = true
-    state.playbackStartMs = state.playheadMs
-    state.startedAt = performance.now()
-  }
+  state.togglePlayback(performance.now())
   updateAnimationUI()
   schedule()
 }
 $('#live-controls').onclick = () => {
   const state = selected().animation
-  state.active = false
-  state.playing = false
+  state.live()
   updateAnimationUI()
   schedule()
 }
 $('#delete-pose').onclick = () => {
   const player = selected()
   const state = player.animation
-  if (state.selectedIndex < 0) return
-  const next = cloneSequence(state.sequence)
-  next.keyframes.splice(state.selectedIndex, 1)
-  commitSequence(
-    player,
-    next,
-    next.keyframes.length ? Math.min(state.selectedIndex, next.keyframes.length - 1) : -1,
-  )
-  animationStatus(next.keyframes.length ? 'Pose deleted.' : 'All poses deleted.')
+  if (!state.deleteSelected()) return
+  updateAnimationUI()
+  schedule()
+  animationStatus(state.sequence.keyframes.length ? 'Pose deleted.' : 'All poses deleted.')
 }
 $('#clear-animation').onclick = () => {
-  const player = selected()
-  commitSequence(player, createSequence(player.character), -1)
+  selected().animation.clear()
+  updateAnimationUI()
+  schedule()
   animationStatus('Sequence cleared. Undo is available.')
 }
 $('#undo-animation').onclick = () => {
-  const state = selected().animation
-  if (state.historyIndex > 0) restoreSequenceHistory(selected(), state.historyIndex - 1)
+  if (selected().animation.undo()) {
+    updateAnimationUI()
+    schedule()
+  }
 }
 $('#redo-animation').onclick = () => {
-  const state = selected().animation
-  if (state.historyIndex < state.history.length - 1)
-    restoreSequenceHistory(selected(), state.historyIndex + 1)
+  if (selected().animation.redo()) {
+    updateAnimationUI()
+    schedule()
+  }
 }
 $('#save-sequence').onclick = () => {
   const sequence = selected().animation.sequence
@@ -619,6 +509,10 @@ $('#load-sequence').onchange = async (event) => {
   try {
     if (file.size > 1024 * 1024) throw new Error('Sequence files must be smaller than 1 MiB.')
     const sequence = parseSequence(await file.text())
+    if (!stageCast.allowsCharacter(sequence.character))
+      throw new Error(
+        'Music only supports Guitarist sequences. Switch to another mode to load this sequence.',
+      )
     const player = selected()
     if (sequence.character !== 'Imported' && !characters[sequence.character])
       throw new Error('This sequence names a character that is not available in the studio.')
@@ -626,14 +520,7 @@ $('#load-sequence').onchange = async (event) => {
       throw new Error('Import the character used by this sequence before loading it.')
     setPlayerCharacter(player, sequence.character)
     const state = player.animation
-    state.sequence = cloneSequence(sequence)
-    state.history = [cloneSequence(sequence)]
-    state.historyIndex = 0
-    state.selectedIndex = 0
-    state.defaultDurationMs = sequence.keyframes[0].durationMs
-    state.playheadMs = 0
-    state.active = false
-    state.playing = false
+    state.load(sequence)
     animationStatus('Sequence loaded. Select a pose or press Play.')
     refresh()
   } catch (error) {
@@ -761,7 +648,7 @@ $('#recognize').onchange = (e) => {
 function updateSpecialtyUI() {
   const player = selected()
   const button = $('#specialty')
-  button.hidden = mode === 'Music' || !['Jester', 'Robot'].includes(player.character)
+  button.hidden = stageCast.mode === 'Music' || !['Jester', 'Robot'].includes(player.character)
   button.disabled = player.animation.active
   const active = player.specialtyStarted !== null
   button.setAttribute('aria-pressed', String(active))
@@ -776,7 +663,11 @@ function updateSpecialtyUI() {
 }
 $('#specialty').onclick = () => {
   const player = selected()
-  if (player.animation.active || mode === 'Music' || !['Jester', 'Robot'].includes(player.character))
+  if (
+    player.animation.active ||
+    stageCast.mode === 'Music' ||
+    !['Jester', 'Robot'].includes(player.character)
+  )
     return
   player.specialtyStarted = player.specialtyStarted === null ? performance.now() : null
   player.specialtyTime = null
@@ -796,8 +687,8 @@ function voiceIneligibleReason() {
     hidden: document.hidden,
     graphicsReady: !!render && !camera.disabled,
     recording: !!recording,
-    mode,
-    hasFrame: cast.includes(selected()) && !!selected().frame,
+    mode: stageCast.mode,
+    hasFrame: stageCast.cast.includes(selected()) && !!selected().frame,
     authored: selected().animation.active,
   })
 }
@@ -893,27 +784,27 @@ function refresh() {
         p.name + ' · ' + fingers[i] + ' controls ' + parts[p.mapping[i]] + '. Use arrow keys to move.',
       )
       button.disabled = !!session || p.animation.active
-      button.hidden = !cast.includes(p) || !$('#showMarkers').checked
-      line.style.display = pin.style.display = cast.includes(p) ? '' : 'none'
+      button.hidden = !stageCast.cast.includes(p) || !$('#showMarkers').checked
+      line.style.display = pin.style.display = stageCast.cast.includes(p) ? '' : 'none'
     })
   }
-  for (const b of $('#modes').children) b.setAttribute('aria-pressed', b.textContent === mode)
+  for (const b of $('#modes').children) b.setAttribute('aria-pressed', b.textContent === stageCast.mode)
   for (const b of $('#players').children)
-    b.setAttribute('aria-pressed', b === $('#players').children[editing])
-  $('#players').hidden = !duo
-  stage.classList.toggle('duo', duo)
-  stage.classList.toggle('theatre', mode === 'Circus')
+    b.setAttribute('aria-pressed', b === $('#players').children[stageCast.editing])
+  $('#players').hidden = !stageCast.duo
+  stage.classList.toggle('duo', stageCast.duo)
+  stage.classList.toggle('theatre', stageCast.mode === 'Circus')
   video.classList.toggle('mirrored', mirror.checked)
   $('#threads').style.display = strings.checked ? '' : 'none'
   $('#hint').style.visibility = $('#showMarkers').checked ? '' : 'hidden'
-  $('#sync').hidden = !duo
+  $('#sync').hidden = !stageCast.duo
   $('#sync').textContent = players.every((p) => p.assist === 'Dance') ? 'Stop dance' : 'Dance together'
-  const lead = mode === 'Music' && editing === 0
+  const lead = stageCast.mode === 'Music' && stageCast.editing === 0
   $('#character').disabled = lead
   $('#character').title = lead ? 'Music uses the acoustic Guitarist' : 'Select character'
   $('#import').hidden = lead
-  $('#actions').hidden = mode === 'Music'
-  $('#theatre').hidden = mode !== 'Circus'
+  $('#actions').hidden = stageCast.mode === 'Music'
+  $('#theatre').hidden = stageCast.mode !== 'Circus'
   imported.hidden = imported.disabled = !active.parts
   $('#character').value = active.character
   $('#assist').value = active.assist
@@ -935,60 +826,29 @@ function refresh() {
   updateAnimationUI()
   schedule()
 }
-const saved = new Map()
-const modeCasts = {
-  Solo: ['Street Star', 'Folk Dancer'],
-  Duo: ['Kathputli', 'Folk Dancer'],
-  Circus: ['Jester', 'Folk Dancer'],
-  Music: ['Guitarist', 'Folk Dancer'],
-}
 function setMode(name) {
-  const enteringCircus = mode !== name && name === 'Circus'
   voice?.stop()
-  if (mode !== name) {
+  const { previous, changed, castChanged } = stageCast.switch(name)
+  if (changed) {
     for (const p of players) p.specialtyStarted = p.specialtyTime = null
-    saved.set(
-      mode,
-      players.map(({ character, assist }) => ({ character, assist })),
-    )
-    const memory = saved.get(name)
-    if (memory) players.forEach((p, i) => Object.assign(p, memory[i]))
-    else
-      players.forEach((p, i) => {
-        p.character = modeCasts[name][i]
-        p.assist = 'Manual'
-      })
     if (name !== 'Music') $('#sound').open = false
-    if (
-      mode === 'Music' &&
-      !players.slice(0, name === 'Duo' ? 2 : 1).some((p) => p.character === 'Guitarist')
-    )
-      stopAudio()
+    if (previous === 'Music' && !stageCast.cast.some((p) => p.character === 'Guitarist')) stopAudio()
   }
   importId++
-  if (mode !== name && (mode === 'Circus' || name === 'Circus')) {
+  if (changed && (previous === 'Circus' || name === 'Circus')) {
     const theatre = name === 'Circus'
     for (const id of ['warm', 'floor', 'curtains']) $('#' + id).checked = theatre
     $('#actions').open = theatre
   }
-  if (name === 'Music' && mode !== 'Music') {
-    players[0].character = 'Guitarist'
-    if (!saved.has(name)) players[0].assist = 'Manual'
+  if (name === 'Music' && changed) {
     players[0].guitar.resetInput()
     $('#sound').open = true
     soundOn()
   }
   if (!session) status.textContent = 'Camera off'
-  mode = name
-  const two = name === 'Duo'
-  if (two !== duo) {
-    duo = two
-    cast = duo ? players : [players[0]]
-    clearHands()
-  }
-  editing = 0
+  if (castChanged) clearHands()
   for (const p of players) setPlayerCharacter(p, p.character)
-  if (enteringCircus && players[0].character === 'Jester' && !players[0].animation.active)
+  if (changed && name === 'Circus' && players[0].character === 'Jester' && !players[0].animation.active)
     players[0].specialtyStarted = performance.now()
   refresh()
 }
@@ -997,8 +857,7 @@ Array.from($('#players').children).forEach(
   (b, i) =>
     (b.onclick = () => {
       voice?.stop()
-      editing = i
-      refresh()
+      if (stageCast.choose(i)) refresh()
     }),
 )
 for (const input of [sensitivity, smoothing])
@@ -1021,8 +880,7 @@ $('#reset').onclick = () => {
   mirrors.environment = false
   mirror.checked = mirrors[preferred]
   strings.checked = $('#showMarkers').checked = true
-  saved.clear()
-  mode = 'Solo'
+  if (stageCast.reset()) clearHands()
   setMode('Solo')
 }
 if (!('commandForElement' in HTMLButtonElement.prototype))
@@ -1200,17 +1058,17 @@ function onHands(hands, sourceWidth, sourceHeight) {
     players.map((p) => p.hand),
     poses,
     now,
-    duo,
+    stageCast.duo,
   )
   let count = 0
-  for (const player of cast) {
+  for (const player of stageCast.cast) {
     const hand = player.hand
     hand.accept(matches[player.index], now, player.smoothing / 100)
     if (!hand.tracking) player.guitar.resetInput()
     if (hand.tracking && hand.neutral) {
       count++
       if (player.character === 'Guitarist') readGuitar(player, hand.pose.local, hand.neutral, now)
-      if (mode !== 'Music' && player.recognize) {
+      if (stageCast.mode !== 'Music' && player.recognize) {
         const gesture = recognize(hand.pose.local, hand.neutral)
         if (gesture && !player.gesture && now - player.started > 650) act(player, gesture, now)
         player.gesture = gesture
@@ -1220,8 +1078,8 @@ function onHands(hands, sourceWidth, sourceHeight) {
   stage.classList.toggle('tracked', count > 0)
   updateCalibration()
   const hand = selected().hand
-  const text = duo
-    ? cast
+  const text = stageCast.duo
+    ? stageCast.cast
         .map(
           (p) =>
             p.name + ' · ' + (p.hand.tracking ? (p.hand.neutral ? 'Tracking' : 'Open hand') : 'Waiting'),
@@ -1246,7 +1104,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
   cameraSource.disabled = true
   clearHands()
   message()
-  if (!previous && !recovering && cast.some((p) => p.character === 'Guitarist')) soundOn()
+  if (!previous && !recovering && stageCast.cast.some((p) => p.character === 'Guitarist')) soundOn()
   camera.querySelector('span').textContent = 'Stop camera'
   status.textContent = previous
     ? 'Switching camera…'
@@ -1280,7 +1138,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     status.textContent = 'Loading hand tracker'
     current.dispose = track(
       video,
-      () => cast.length,
+      () => stageCast.cast.length,
       clearHands,
       () => {
         status.textContent = 'Show an open hand'
