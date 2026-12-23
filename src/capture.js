@@ -1,3 +1,5 @@
+import { trackOnMain } from './capture-main.js'
+
 /**
  * @typedef {{landmarks: {x:number,y:number,z:number}[], label:string, score:number}} Observation
  * @param {HTMLVideoElement} video
@@ -6,8 +8,60 @@
  * @param {()=>void} ready
  * @param {(hands:Observation[],width:number,height:number,processingMs:number,sampleTime:number)=>void} result
  * @param {()=>void} failed
+ * @param {()=>Promise<import('./capture-main.js').Detector>} [loadMain]
  */
-export function track(video, count, clearHands, ready, result, failed) {
+export function track(video, count, clearHands, ready, result, failed, loadMain) {
+  // iOS WebKit variants may lack worker WebGL, or MediaPipe may choose its
+  // document canvas fallback inside a worker based on the browser UA.
+  // Use the DOM-backed detector there, and recover once from unexpected
+  // worker/frame failures on other browsers.
+  if (
+    loadMain &&
+    (needsMainTracking(navigator) ||
+      typeof Worker !== 'function' ||
+      typeof createImageBitmap !== 'function')
+  )
+    return trackOnMain(video, count, clearHands, ready, result, failed, loadMain)
+  let active = true
+  let fallback = false
+  let dispose = () => {}
+  const recover = () => {
+    if (!active || fallback) return
+    fallback = true
+    dispose()
+    if (!loadMain) return failed()
+    clearHands()
+    dispose = trackOnMain(video, count, clearHands, ready, result, failed, loadMain)
+  }
+  try {
+    dispose = trackWorker(video, count, clearHands, ready, result, recover)
+  } catch {
+    recover()
+  }
+  return () => {
+    if (!active) return
+    active = false
+    dispose()
+  }
+}
+
+/** @param {{userAgent?:string, platform?:string, maxTouchPoints?:number}} browser */
+export function needsMainTracking(browser) {
+  return (
+    /iPhone|iPad|iPod/i.test(browser.userAgent || '') ||
+    ((browser.maxTouchPoints || 0) > 1 && /Mac/i.test(browser.platform || browser.userAgent || ''))
+  )
+}
+
+/**
+ * @param {HTMLVideoElement} video
+ * @param {()=>number} count
+ * @param {()=>void} clearHands
+ * @param {()=>void} ready
+ * @param {(hands:Observation[],width:number,height:number,processingMs:number,sampleTime:number)=>void} result
+ * @param {()=>void} failed
+ */
+function trackWorker(video, count, clearHands, ready, result, failed) {
   const worker = new Worker(new URL('./landmarks.js', import.meta.url), { type: 'module' })
   let active = true
   let deadline = 0

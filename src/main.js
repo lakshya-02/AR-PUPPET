@@ -1446,6 +1446,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
       () => {
         if (session === current) stop('Hand tracking failed. Check your connection and start again.')
       },
+      () => import('./landmarks-main.js').then((module) => module.createMainDetector()),
     )
   } catch (e) {
     if (session !== current) return

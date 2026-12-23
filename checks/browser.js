@@ -23,8 +23,13 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
   const errors = []
+  let expectModelAbort = false
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text().slice(0, 260))
+    const expectedAbort =
+      expectModelAbort &&
+      m.text() === 'Failed to load resource: net::ERR_FAILED' &&
+      m.location().url === server.resolvedUrls.local[0] + 'hand_landmarker.task'
+    if (m.type() === 'error' && !expectedAbort) errors.push(m.text().slice(0, 260))
   })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('request', (request) =>
@@ -591,11 +596,13 @@ try {
     await $('#camera').click()
     assert.equal(await stream.evaluate((s) => s.active), false)
   }
+  expectModelAbort = true
   await page.route('**/hand_landmarker.task', (r) => r.abort())
   await $('#camera').click()
   await page.getByText(/Hand tracking failed/).waitFor()
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null)
   await page.unroute('**/hand_landmarker.task')
+  expectModelAbort = false
   await page.evaluate(() => {
     const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = async (options) => {
