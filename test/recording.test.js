@@ -76,7 +76,7 @@ test('compositor leaves a clean stage background when camera frames are unavaila
   ])
 })
 
-function recordingFixture(t, { stopThrows = false } = {}) {
+function recordingFixture(t, { stopThrows = false, releaseThrows = false, setupThrows = false } = {}) {
   const context = { fillRect() {}, drawImage() {} }
   let stops = 0,
     released = 0,
@@ -84,7 +84,9 @@ function recordingFixture(t, { stopThrows = false } = {}) {
     recorder
   const stream = {
     getTracks: () => [{ stop: () => stops++ }],
-    addTrack() {},
+    addTrack() {
+      if (setupThrows) throw new Error('Audio track setup failed')
+    },
   }
   class Canvas {
     captureStream() {
@@ -129,14 +131,23 @@ function recordingFixture(t, { stopThrows = false } = {}) {
       original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name],
     )
   }
-  const recording = createRecording({
-    stage: { clientWidth: 320, clientHeight: 180 },
-    video: { readyState: 0, videoWidth: 0, videoHeight: 0 },
-    puppet: { width: 320, height: 180 },
-    mirrored: () => false,
-    audio: { stream: { getAudioTracks: () => [] }, release: () => released++ },
-  })
-  return { recording, finish: () => recorder.complete(), counts: () => ({ starts, stops, released }) }
+  const create = () =>
+    createRecording({
+      stage: { clientWidth: 320, clientHeight: 180 },
+      video: { readyState: 0, videoWidth: 0, videoHeight: 0 },
+      puppet: { width: 320, height: 180 },
+      mirrored: () => false,
+      audio: {
+        stream: { getAudioTracks: () => (setupThrows ? [{}] : []) },
+        release: () => {
+          released++
+          if (releaseThrows) throw new Error('Audio context already closed')
+        },
+      },
+    })
+  const counts = () => ({ starts, stops, released })
+  if (setupThrows) return { create, counts }
+  return { recording: create(), finish: () => recorder.complete(), counts }
 }
 
 test('stopping before the first rendered frame settles and releases recording resources', async (t) => {
@@ -183,4 +194,21 @@ test('platform stop exception settles the recording and releases capture exactly
   recording.cancel()
   recording.capture(200)
   assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
+})
+
+test('a valid take settles even when audio cleanup races camera shutdown', async (t) => {
+  const { recording, finish, counts } = recordingFixture(t, { releaseThrows: true })
+  const started = recording.start()
+  recording.capture(100)
+  const stopped = recording.stop()
+  finish()
+  assert.equal(await (await stopped).text(), 'take')
+  assert.equal(await started, await stopped)
+  assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
+})
+
+test('audio track setup failure releases the newly captured canvas and audio destination', (t) => {
+  const { create, counts } = recordingFixture(t, { setupThrows: true, releaseThrows: true })
+  assert.throws(create, /Audio track setup failed/)
+  assert.deepEqual(counts(), { starts: 0, stops: 1, released: 1 })
 })

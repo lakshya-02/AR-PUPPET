@@ -31,6 +31,12 @@ export function measure(landmarks, width, height) {
     y = wrist.y + dy * 0.56
   const scale = (length + breadth) / 2
   const angle = Math.atan2(-dx, dy)
+  // MediaPipe depth is relative to the wrist and measured in source-width units.
+  // Use only palm landmarks, never fingertip motion, for forward tilt.
+  const palmDepth = [0, 5, 9, 13, 17].map((i) => landmarks[i].z)
+  const pitch = palmDepth.every(Number.isFinite)
+    ? Math.atan2((palmDepth.slice(1).reduce((sum, z) => sum + z, 0) / 4 - palmDepth[0]) * width, length)
+    : null
   const horizontal = (pt) => ((pt.x - x) * dy - (pt.y - y) * dx) / length
   const side = Math.sign(horizontal(p[17]) - horizontal(p[5]))
   if (!side || Math.abs(horizontal(p[17]) - horizontal(p[5])) < breadth * 0.4) return null
@@ -43,7 +49,7 @@ export function measure(landmarks, width, height) {
   const open =
     tips.slice(1).every((i) => distance(p[i], wrist) > distance(p[i - 2], wrist) + scale * 0.09) &&
     distance(p[4], p[5]) > scale * 0.38
-  return { x, y, scale, angle, side, local, palm, open }
+  return { x, y, scale, angle, pitch, side, local, palm, open }
 }
 
 export function project(pose, videoWidth, videoHeight, width, height, mirror) {
@@ -128,6 +134,7 @@ export function controls(local, neutral, mapping, sensitivity) {
 export class Tracker {
   pose = null
   neutral = null
+  neutralOrientation = null
   lastSeen = -Infinity
   stable = 0
   tracking = false
@@ -140,6 +147,7 @@ export class Tracker {
   calibrate() {
     if (!this.tracking || !this.pose.open) return false
     this.neutral = this.pose.local
+    this.neutralOrientation = { angle: this.pose.angle, pitch: this.pose.pitch }
     return true
   }
 
@@ -153,7 +161,10 @@ export class Tracker {
       return
     }
     if (expired) {
-      if (switched) this.neutral = null
+      if (switched) {
+        this.neutral = null
+        this.neutralOrientation = null
+      }
       this.stable = 0
       this.recovering = false
       this.pose = next
@@ -169,6 +180,10 @@ export class Tracker {
         y: mix(prev.y, next.y, t),
         scale: mix(prev.scale, next.scale, t),
         angle: prev.angle + Math.atan2(Math.sin(delta), Math.cos(delta)) * t,
+        pitch:
+          Number.isFinite(prev.pitch) && Number.isFinite(next.pitch)
+            ? mix(prev.pitch, next.pitch, t)
+            : next.pitch,
         local: next.local.map((p, i) => ({
           x: mix(prev.local[i].x, p.x, t),
           y: mix(prev.local[i].y, p.y, t),

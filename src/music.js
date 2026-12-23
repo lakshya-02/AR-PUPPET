@@ -36,7 +36,7 @@ export class Guitar {
     if (string === 0 && this.next && this.assisted) this.rotate()
     const notes = chords[this.chord]
     const pitches = string ? [notes[notes.length - 4 + string]] : notes
-    this.next = !string
+    if (string === 0) this.next = true
     this.lastHit = now
     this.hits++
     this.lastEvent = string ? noteName(pitches[0]) : this.chord
@@ -50,33 +50,45 @@ export class Guitar {
   }
 
   read(local, neutral, now) {
-    const values = local.map((p, i) => neutral[i].y - p.y)
+    // Easy play responds to deliberate finger excursions in any direction.
+    // Manual mode retains the original downward curl and speed requirements.
+    const values = local.map((p, i) =>
+      this.assisted ? Math.hypot(p.x - neutral[i].x, p.y - neutral[i].y) : neutral[i].y - p.y,
+    )
     const pinch = Math.hypot(local[0].x - local[1].x, local[0].y - local[1].y)
+    const neutralPinch = Math.hypot(neutral[0].x - neutral[1].x, neutral[0].y - neutral[1].y)
+    const pinchClose = this.assisted ? Math.min(0.26, neutralPinch * 0.65) : 0.26
+    const pinchOpen = this.assisted ? Math.min(0.45, neutralPinch * 0.82) : 0.45
+    const thresholdFor = (i) =>
+      (this.assisted ? (i === 1 ? 0.25 : 0.26) : i === 1 ? 0.29 : 0.38) / this.sensitivity
     const prev = this.previous
     this.previous = { values, time: now }
     if (!prev || now - prev.time > 250) {
-      this.latched = values.map((v) => v > 0.16)
-      this.latched[0] = pinch < 0.4
+      this.latched = values.map((v, i) => v >= thresholdFor(i) * 0.42)
+      this.latched[0] = pinch < (this.assisted ? pinchClose : 0.4)
       return
     }
-    if (pinch > 0.45) this.latched[0] = false
-    if (pinch < 0.26 && !this.latched[0]) {
+    if (pinch > pinchOpen) this.latched[0] = false
+    if (pinch < pinchClose && !this.latched[0]) {
       this.latched[0] = true
       this.rotate()
     }
     let hit
     for (let i = 1; i <= 4; i++) {
-      const threshold = (i === 1 ? 0.29 : 0.38) / this.sensitivity
+      const threshold = thresholdFor(i)
       if (values[i] < threshold * 0.42) this.latched[i] = false
       if (this.latched[i] || values[i] < threshold) continue
       this.latched[i] = true
-      if (this.latched[0]) continue
+      if (this.latched[0] && (!this.assisted || i === 1)) continue
       const speed = ((values[i] - prev.values[i]) * 1000) / Math.max(8, now - prev.time)
-      if (i === 1 && speed < 0.55 / this.sensitivity) continue
+      if (!this.assisted && i === 1 && speed < 0.55 / this.sensitivity) continue
       const note = this.strike(i - 1, 0.21 + speed * 0.105, now)
       if (!note) continue
       hit = hit
-        ? { pitches: [...hit.pitches, ...note.pitches], velocity: Math.max(hit.velocity, note.velocity) }
+        ? {
+            pitches: [...new Set([...hit.pitches, ...note.pitches])],
+            velocity: Math.max(hit.velocity, note.velocity),
+          }
         : note
     }
     return hit
@@ -84,14 +96,22 @@ export class Guitar {
 }
 
 // Karplus–Strong string with a short noise excitation and a low-pass feedback loop.
-export function pluck(samples, rate, midi) {
+export function pluck(samples, rate, midi, random = Math.random) {
   const period = Math.round(rate / (440 * 2 ** ((midi - 69) / 12)))
-  for (let i = 0; i < period; i++) samples[i] = Math.random() * 2 - 1
+  // Smooth the excitation for a warmer acoustic-string attack rather than a
+  // harsh click; the feedback delay still produces the selected pitch.
+  let excitation = 0
+  for (let i = 0; i < Math.min(period, samples.length); i++) {
+    excitation = 0.32 * excitation + 0.68 * (random() * 2 - 1)
+    samples[i] = excitation
+  }
   for (let i = period; i < samples.length; i++) {
     const j = i - period
     samples[i] = 0.496 * (samples[j] + samples[j + 1])
   }
-  for (let i = 0; i < samples.length; i++) samples[i] *= (1 - i / samples.length) ** 2
+  const attack = Math.max(1, Math.round(rate * 0.0015))
+  for (let i = 0; i < samples.length; i++)
+    samples[i] *= Math.min(1, i / attack) * (1 - i / samples.length) ** 2
 }
 
 export class AudioEngine {
@@ -121,8 +141,11 @@ export class AudioEngine {
       release() {
         if (!active) return
         active = false
-        if (context.state !== 'closed') output.disconnect(destination)
-        for (const track of destination.stream.getTracks()) track.stop()
+        try {
+          if (context.state !== 'closed') output.disconnect(destination)
+        } finally {
+          for (const track of destination.stream.getTracks()) track.stop()
+        }
       },
     }
   }
@@ -130,7 +153,7 @@ export class AudioEngine {
     if (this.ctx?.state !== 'running') return false
     const ctx = this.ctx
     const gain = ctx.createGain()
-    gain.gain.value = (velocity * 0.47) / Math.sqrt(pitches.length)
+    gain.gain.value = (velocity * 0.43) / Math.sqrt(pitches.length)
     gain.connect(this.output)
     pitches.forEach((midi, i) => {
       if (!this.buffers.has(midi)) {

@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Springs, presets, settings } from '../src/physics.js'
+import {
+  AutoMotionStyle,
+  Springs,
+  motionSettings,
+  characterMotionSettings,
+  orientationAmount,
+  presets,
+  settings,
+} from '../src/physics.js'
+import { characters } from '../src/performance.js'
 
 const frame = { x: 0, y: 0, scale: 60, angle: 0, side: 1 }
 function run(config, rapid = false) {
@@ -54,6 +63,40 @@ test('default fingertip control follows a target promptly without losing its han
   assert.ok(sim.motion[0].x > 0.34, `expected prompt control response, got ${sim.motion[0].x}`)
   assert.ok(sim.bob < -0.06, `expected the puppet to remain suspended, got ${sim.bob}`)
 })
+test('ordinary doll profiles respond faster without changing sag or other acts', () => {
+  function response(speed) {
+    const sim = new Springs()
+    const target = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    const config = settings()
+    for (let i = 0; i < 240; i++) sim.advance(target, frame, (i * 1000) / 60, config, speed)
+    target[4].x = 0.5
+    for (let i = 240; i < 243; i++) sim.advance(target, frame, (i * 1000) / 60, config, speed)
+    const immediate = sim.motion[4].x
+    for (let i = 243; i < 420; i++) sim.advance(target, frame, (i * 1000) / 60, config, speed)
+    return { immediate, settled: sim.motion[4].x, sag: sim.bob }
+  }
+  for (const [name, before] of [
+    ['Street Star', 1],
+    ['Kathputli', 0.84],
+    ['Folk Dancer', 1.18],
+  ]) {
+    const old = response(before)
+    const tuned = response(characters[name].speed)
+    assert.ok(tuned.immediate > old.immediate + 0.02)
+    assert.ok(Math.abs(tuned.settled - 0.5) < 0.001)
+    assert.ok(Math.abs(tuned.sag - old.sag) < 0.001 && tuned.sag < -0.06)
+    assert.equal(characters[name].loose, true)
+  }
+  for (const [name, speed] of [
+    ['Guitarist', 0.93],
+    ['Jester', 1.3],
+    ['Robot', 1.5],
+  ]) {
+    assert.equal(characters[name].speed, speed)
+    assert.equal(characters[name].loose, undefined)
+  }
+})
+
 test('springs respond immediately, overshoot, damp and settle', () => {
   const soft = run(settings('Soft and Bouncy'))
   assert.ok(soft[0] > 0 && soft[0] < 0.55)
@@ -175,4 +218,72 @@ test('tracking interruption stops depth velocity without snapping on recovery', 
   assert.equal(sim.hangDepth(0, 70, false), during)
   assert.equal(sim.hangDepth(Math.PI, 500, true), during)
   assert.ok(sim.hangDepth(Math.PI, 516, true) > during)
+})
+
+test('auto motion styles blend continuously across calibrated roll and pitch with stable labels', () => {
+  const neutral = { angle: 0, pitch: 0 }
+  const deg = (n) => (n * Math.PI) / 180
+  assert.equal(orientationAmount({ angle: deg(7), pitch: deg(-5) }, neutral), 0)
+  assert.ok(orientationAmount({ angle: deg(52.5), pitch: 0 }, neutral) > 0.49)
+  assert.equal(orientationAmount({ angle: deg(90), pitch: 0 }, neutral), 1)
+  assert.equal(orientationAmount({ angle: 0, pitch: deg(55) }, neutral), 1)
+  assert.equal(orientationAmount({ angle: 0, pitch: deg(-55) }, neutral), 1)
+  assert.equal(orientationAmount({ angle: 0, pitch: deg(-20) }, { angle: 0, pitch: deg(20) }), 0)
+  assert.equal(orientationAmount({ angle: 0, pitch: null }, neutral), 0)
+  assert.deepEqual(motionSettings(0), settings('Classic Wooden Marionette'))
+  assert.deepEqual(motionSettings(0.5), settings('Natural Swing'))
+  assert.deepEqual(motionSettings(1), settings('Loose Ragdoll'))
+  assert.equal(Object.keys(presets).length, 3)
+  assert.deepEqual(settings('Ragdoll'), settings('Loose Ragdoll'))
+  const style = new AutoMotionStyle()
+  const stepTo = (pose, start, duration, tracked = true) => {
+    let prev = style.amount
+    for (let t = start; t <= start + duration; t += 16) {
+      style.update(pose, neutral, t, tracked)
+      assert.ok(Math.abs(style.amount - prev) < 0.09, 'no discrete style jump')
+      prev = style.amount
+    }
+  }
+  stepTo({ angle: 0, pitch: 0 }, 0, 160)
+  assert.equal(style.label, 'Classic Wooden Marionette')
+  stepTo({ angle: deg(52.5), pitch: 0 }, 176, 800)
+  assert.equal(style.label, 'Natural Swing')
+  stepTo({ angle: deg(90), pitch: 0 }, 992, 800)
+  assert.equal(style.label, 'Loose Ragdoll')
+  assert.ok(style.amount > 0.98)
+  const held = style.amount
+  stepTo({ angle: 0, pitch: 0 }, 1808, 320, false)
+  assert.equal(style.amount, held, 'faded tracking does not switch style')
+  stepTo({ angle: 0, pitch: 0 }, 2144, 1100)
+  assert.equal(style.label, 'Classic Wooden Marionette')
+  assert.ok(style.amount < 0.01)
+})
+
+test('automatic style trajectory remains bounded across frame rates and preserves suspension', () => {
+  const neutral = { angle: 0, pitch: 0 }
+  for (const rate of [30, 60, 120, 144]) {
+    const sim = new Springs(),
+      target = Array.from({ length: 5 }, () => ({ x: 0.3, y: 0 }))
+    for (let i = 0; i <= rate * 4; i++) {
+      const now = (i * 1000) / rate
+      const angle = now < 1000 ? 0 : now < 2000 ? Math.PI / 2 : 0
+      const cfg = sim.autoMotion.update({ angle, pitch: 0 }, neutral, now, true)
+      sim.advance(target, frame, now, cfg)
+      assert.ok(sim.motion.every((v) => Number.isFinite(v.x) && Math.abs(v.x) <= 1.3))
+      assert.ok(Math.abs(sim.sway) <= 0.38 && Math.abs(sim.bob) <= 0.25)
+    }
+    assert.equal(sim.autoMotion.label, 'Classic Wooden Marionette')
+    assert.ok(sim.bob < -0.06)
+  }
+})
+
+test('each character has its own automatic default, while specialty control is invariant across palm styles', () => {
+  const configs = Object.keys(characters).map((name) => JSON.stringify(characterMotionSettings(name)))
+  assert.equal(new Set(configs).size, configs.length)
+  for (const name of ['Street Star', 'Kathputli', 'Folk Dancer']) {
+    assert.notDeepEqual(characterMotionSettings(name, 0), characterMotionSettings(name, 1))
+    assert.ok(characterMotionSettings(name, 1).elasticity > characterMotionSettings(name, 0).elasticity)
+  }
+  for (const name of ['Guitarist', 'Jester', 'Robot'])
+    assert.deepEqual(characterMotionSettings(name, 0), characterMotionSettings(name, 1))
 })

@@ -79,7 +79,19 @@ async function check(type) {
     const compactPrivacy = async () => {
       const details = await $('#privacy').boundingBox()
       const footer = await $('footer').boundingBox()
-      assert.ok(footer.y - (details.y + details.height) <= 8, 'privacy footer gap exceeds 8px')
+      const demo = await $('#demo').boundingBox()
+      const footerGap = footer.y - (details.y + details.height)
+      const privacyGap = details.y - (demo.y + demo.height)
+      assert.ok(footerGap >= 14 && footerGap <= 24, 'privacy footer needs a compact gap')
+      assert.ok(privacyGap >= 16 && privacyGap <= 28, 'privacy needs breathing room below modes')
+      const headings = await p.evaluate(() =>
+        ['#demo h2', '#privacy h2'].map((selector) => {
+          const style = getComputedStyle(document.querySelector(selector))
+          return [style.fontFamily, style.fontStyle]
+        }),
+      )
+      assert.deepEqual(headings[0], headings[1])
+      assert.equal(headings[0][1], 'italic')
     }
     await compactPrivacy()
     const footerLinks = await $('.footer-links a').allTextContents()
@@ -107,7 +119,7 @@ async function check(type) {
       'demo video should begin below the initial desktop viewport',
     )
     assert.ok(
-      demoVideoBox.x + demoVideoBox.width < demoCopyBox.x,
+      demoCopyBox.x - (demoVideoBox.x + demoVideoBox.width) >= 32,
       'demo video should appear left of the walkthrough copy',
     )
     await $('video').scrollIntoViewIfNeeded()
@@ -219,12 +231,12 @@ async function check(type) {
       assert.ok(hint.x >= tools.x && hint.x + hint.width <= tools.x + tools.width)
       const emptyStatus = await $('#recording-status').boundingBox()
       assert.ok(emptyStatus.width <= 1 && emptyStatus.height <= 1, 'empty live region consumes no space')
-      const fields = await p.evaluate(() =>
-        ['#character', '#assist', '#preset'].map(
-          (id) => document.querySelector(id).getBoundingClientRect().x,
-        ),
-      )
-      assert.ok(Math.max(...fields) - Math.min(...fields) < 2, 'primary dropdowns should align')
+      assert.ok(await $('#character').isVisible())
+      assert.ok(await $('#motion-style-status').isVisible())
+      assert.ok(await $('#assist').isHidden())
+      assert.ok(await $('#preset').isHidden())
+      assert.ok(await $('#calibrate').isHidden())
+      assert.ok(await $('#animation summary').isVisible())
     }
     await inspect('studio-mobile')
     await studioControlLayout()
@@ -236,10 +248,33 @@ async function check(type) {
     await inspect('solo-light')
     await studioControlLayout()
     await $('#advanced summary').click()
+    assert.ok(await $('#assist').isVisible())
+    assert.ok(await $('#preset').isVisible())
+    assert.equal(await $('#preset').inputValue(), 'Auto')
+    assert.deepEqual(await $('#preset option:not([hidden])').allTextContents(), [
+      'Auto',
+      'Classic Wooden Marionette',
+      'Natural Swing',
+      'Loose Ragdoll',
+    ])
+    await $('#preset').selectOption('Natural Swing')
+    assert.match(await $('#motion-style-status').innerText(), /Manual: Natural Swing/)
+    await $('#preset').selectOption('Auto')
+    assert.match(await $('#motion-style-status').innerText(), /Auto: Classic/)
+    const fields = await p.evaluate(() =>
+      ['#assist', '#preset', '#quality'].map(
+        (id) => document.querySelector(id).getBoundingClientRect().x,
+      ),
+    )
+    assert.ok(Math.max(...fields) - Math.min(...fields) < 2, 'advanced dropdowns should align')
     assert.equal(await p.evaluate(() => localStorage.getItem('theme')), 'light')
     await $('#help').focus()
     await p.keyboard.press('Enter')
     await $('dialog').waitFor()
+    assert.equal(await $('#instructions ol > li').count(), 4)
+    assert.ok((await $('#instructions').innerText()).trim().split(/\s+/).length <= 100)
+    assert.match(await $('#instructions').innerText(), /optional offline English voice/)
+    await inspect('studio-quick-guide')
     await p.keyboard.press('Escape')
     await $('dialog').waitFor({ state: 'hidden' })
     await $('#expand').click()
@@ -285,6 +320,17 @@ async function check(type) {
       assert.equal(await $('#character').isDisabled(), name === 'Music')
       assert.equal(await $('#theatre').isVisible(), name === 'Circus')
       assert.equal(await $('#stage.theatre').count(), name === 'Circus' ? 1 : 0)
+      assert.equal(await $('#guitar').isVisible(), name === 'Music')
+      assert.ok(await $('#chord').isHidden())
+      await $('#advanced summary').click()
+      assert.equal(await $('#guitar-tuning').isVisible(), name === 'Music')
+      if (name === 'Music') {
+        assert.ok(await $('#chord').isVisible())
+        assert.ok(await $('#autoChord').isVisible())
+        assert.ok(await $('#strumGain').isVisible())
+        assert.ok(await $('#play').isVisible())
+      }
+      await $('#advanced summary').click()
       await inspect(name.toLowerCase())
       const glass = () =>
         $('#stage-tools').evaluate((el) => getComputedStyle(el).backdropFilter || 'none')

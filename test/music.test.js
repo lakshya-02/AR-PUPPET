@@ -78,3 +78,89 @@ test('distinct guitar fingers can play within one cooldown and simultaneous pick
   assert.equal(twoNotes.pitches.length, 2)
   assert.equal(g.hits, 4)
 })
+
+test('recording destination tracks still stop when audio disconnect throws', () => {
+  const engine = new AudioEngine()
+  let ended = 0
+  engine.ctx = {
+    state: 'running',
+    createMediaStreamDestination: () => ({ stream: { getTracks: () => [{ stop: () => ended++ }] } }),
+  }
+  engine.output = {
+    connect() {},
+    disconnect() {
+      throw new Error('Context closed during disconnect')
+    },
+  }
+  const recording = engine.recording()
+  assert.throws(() => recording.release(), /Context closed/)
+  recording.release()
+  assert.equal(ended, 1)
+})
+
+test('easy play responds to sideways and upward excursions without firing on jitter or held fingers', () => {
+  const g = new Guitar()
+  const move = (i, x, y) => neutral.map((p, j) => (j === i ? { x: p.x + x, y: p.y + y } : p))
+  g.read(neutral, neutral, 0)
+  for (let time = 20; time <= 200; time += 20)
+    assert.equal(g.read(move(2, 0.02 * Math.sin(time), 0.035), neutral, time), undefined)
+  const pick = g.read(move(2, 0.24, 0), neutral, 230)
+  assert.equal(pick.pitches.length, 1)
+  for (let time = 250; time <= 500; time += 25)
+    assert.equal(g.read(move(2, 0.24, 0), neutral, time), undefined)
+  g.read(neutral, neutral, 525)
+  assert.equal(g.read(move(2, 0, 0.24), neutral, 550).pitches.length, 1)
+  g.read(neutral, neutral, 575)
+  assert.equal(g.read(move(1, -0.24, 0.02), neutral, 600).pitches.length, 5)
+})
+
+test('manual play retains downward strums and chord progression survives intervening picks', () => {
+  const manual = new Guitar()
+  manual.assisted = false
+  manual.read(neutral, neutral, 0)
+  const sideways = neutral.map((p, i) => (i === 1 ? { ...p, x: p.x + 0.5 } : p))
+  assert.equal(manual.read(sideways, neutral, 100), undefined)
+  assert.equal(manual.read(bend(1, 0.5), neutral, 150).pitches.length, 5)
+  assert.equal(manual.chord, 'C')
+  const easy = new Guitar()
+  easy.strike(0, 0.7, 100)
+  easy.strike(2, 0.7, 200)
+  assert.equal(easy.strike(0, 0.7, 350).pitches.length, 6)
+  assert.equal(easy.chord, 'G')
+})
+
+test('warmer string excitation starts at zero and retains a bounded decaying waveform', () => {
+  const samples = new Float32Array(48000)
+  let seed = 42
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  pluck(samples, 48000, 57, random)
+  assert.equal(Math.abs(samples[0]), 0)
+  assert.ok(samples.some((v) => Math.abs(v) > 0.1))
+  assert.ok(samples.every((v) => Number.isFinite(v) && Math.abs(v) <= 1))
+  assert.ok(samples.slice(-1000).every((v) => Math.abs(v) < 0.001))
+})
+
+test('easy play does not mistake a naturally close thumb for a pinch or mute unrelated fingers', () => {
+  const g = new Guitar()
+  const close = neutral.map((p, i) => (i === 0 ? { x: neutral[1].x - 0.25, y: 1 } : p))
+  g.read(close, close, 0)
+  const move = close.map((p, i) => (i === 3 ? { ...p, x: p.x + 0.3 } : p))
+  assert.equal(g.read(move, close, 100).pitches.length, 1)
+  const pinch = close.map((p, i) => (i === 0 ? close[1] : p))
+  g.read(pinch, close, 200)
+  assert.equal(g.chord, 'G')
+  const middle = pinch.map((p, i) => (i === 2 ? { ...p, y: p.y - 0.3 } : p))
+  assert.equal(g.read(middle, close, 250).pitches.length, 1)
+})
+
+test('reacquiring a held finger at high sensitivity requires re-arming before any note', () => {
+  const g = new Guitar()
+  g.sensitivity = 2
+  g.read(neutral, neutral, 0)
+  const held = bend(2, 0.14)
+  g.read(held, neutral, 300)
+  assert.equal(g.read(held, neutral, 333), undefined)
+  assert.equal(g.hits, 0)
+  g.read(neutral, neutral, 350)
+  assert.equal(g.read(held, neutral, 383).pitches.length, 1)
+})

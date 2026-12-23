@@ -54,6 +54,16 @@ try {
       }
     }
     Object.defineProperty(window, 'SpeechRecognition', { value: FakeRecognition, configurable: true })
+    const NativeRecorder = window.MediaRecorder
+    window.recordingChunks = 0
+    window.MediaRecorder = class extends NativeRecorder {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('dataavailable', (event) => {
+          if (event.data.size) window.recordingChunks++
+        })
+      }
+    }
     const create = AudioContext.prototype.createBufferSource
     window.sounded = 0
     AudioContext.prototype.createBufferSource = function () {
@@ -168,15 +178,15 @@ try {
     )
   }
   await $('#players button:last-child').click()
-  await $('#preset').selectOption('Cartoon Dancer')
-  await $('#advanced summary').click()
+  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
+  await $('#preset').selectOption('Natural Swing')
   await $('#sensitivity').press('ArrowRight')
   await $('#mapping select').first().selectOption('2')
   assert.equal(await $('#mapping select').nth(2).inputValue(), '0')
   await $('#players button:first-child').click()
   assert.equal(await $('#mapping select').first().inputValue(), '0')
   assert.equal(await $('#sensitivity').inputValue(), '1.2')
-  assert.equal(await $('#preset').inputValue(), 'Classic Wooden Marionette')
+  assert.equal(await $('#preset').inputValue(), 'Auto')
   await $('#strings').click()
   assert.ok(await $('#threads').isHidden())
   await $('#showMarkers').click()
@@ -478,6 +488,7 @@ try {
   await mode('Duo')
   await page.context().grantPermissions(['camera'])
   await $('#players button:last-child').click()
+  if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
   await $('#assist').selectOption('Dance')
   await $('#players button:first-child').click()
   await $('#debug').check()
@@ -489,6 +500,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2,
     )
+    if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced summary').click()
     await $('#calibrate').click()
     const x = Number(await $('#threads line').first().getAttribute('x1'))
     await $('#mirror').click()
@@ -517,13 +529,30 @@ try {
   assert.ok(await $('#players').isHidden())
   await $('#play button').nth(1).click()
   const beforeCameraTake = await $('#download-recording').getAttribute('href')
+  const beforeChunks = await page.evaluate(() => window.recordingChunks)
   await $('#record-video').click()
-  await page.waitForTimeout(1100)
+  // The renderer can start asynchronously on slower software-rendered CI.
+  // Wait for a real non-empty encoded chunk, not a guessed wall-clock delay.
+  await page
+    .waitForFunction((previous) => window.recordingChunks > previous, beforeChunks)
+    .catch(async (error) => {
+      throw new Error(
+        'Camera recording produced no encoded data: ' + (await $('#recording-status').innerText()),
+        { cause: error },
+      )
+    })
   await $('#camera').click()
-  await page.waitForFunction(
-    (previous) => document.querySelector('#download-recording').getAttribute('href') !== previous,
-    beforeCameraTake,
-  )
+  await page
+    .waitForFunction(
+      (previous) => document.querySelector('#download-recording').getAttribute('href') !== previous,
+      beforeCameraTake,
+    )
+    .catch(async (error) => {
+      throw new Error(
+        'Camera recording did not finalize: ' + (await $('#recording-status').innerText()),
+        { cause: error },
+      )
+    })
   assert.equal(await $('#record-video').innerText(), 'Record video')
   assert.equal(await track.evaluate((t) => t.readyState), 'ended')
   assert.equal(await page.evaluate(() => window.audio.state), 'closed')
@@ -602,7 +631,12 @@ try {
         points[8 + i * 4] = [x * 1.45, 185 - Math.abs(x) * 0.38]
       }
       points[4] = [-103, 73]
-      const output = points.map(([x, y]) => ({ x: (320 + x) / 640, y: 1 - (210 + y) / 480, z: 0 }))
+      const pitch = kind === 'tiltMedium' ? Math.PI / 6 : kind === 'tiltForward' ? Math.PI * 0.31 : 0
+      const output = points.map(([x, y]) => ({
+        x: (320 + x) / 640,
+        y: 1 - (210 + y * Math.cos(pitch)) / 480,
+        z: (y * Math.sin(pitch)) / 640,
+      }))
       if (kind === 'thumb') output[4].x += 0.12
       if (kind === 'pinky' || kind === 'wave') output[20].y += 0.16
       if (kind === 'wave') output[16].y += 0.16
@@ -644,9 +678,17 @@ try {
     }, kind)
     await gesturePage.waitForFunction((n) => window.gestureSamples >= n, count + samples)
   }
-  await chooseMode('Circus')
-  assert.equal(await g('#specialty').innerText(), 'Juggle demo')
+  // Auto style uses palm pitch, not the mapped fingertip movement.
+  assert.equal(await g('#motion-style-status').innerText(), 'Auto: Classic Wooden Marionette')
   await g('#camera').click()
+  await feed('open', 14)
+  await feed('tiltMedium', 45)
+  await gesturePage.getByText('Auto: Natural Swing', { exact: true }).waitFor()
+  await feed('tiltForward', 45)
+  await gesturePage.getByText('Auto: Loose Ragdoll', { exact: true }).waitFor()
+  await feed('open', 45)
+  await gesturePage.getByText('Auto: Classic Wooden Marionette', { exact: true }).waitFor()
+  await chooseMode('Circus')
   await feed('open', 14)
   await gesturePage.getByText(/Tracking hand|Raise hand for room/).waitFor()
   assert.equal(await g('#specialty').innerText(), 'Finger-controlled juggling')

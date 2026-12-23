@@ -4,6 +4,7 @@ import { Vector3 } from 'three'
 import { controls, hangAmount, hangFrame, measure, project, remap, Tracker } from '../src/tracking.js'
 import { poseRig, solve } from '../src/rig.js'
 import { Hand, assign, observations } from '../src/hands.js'
+import { orientationAmount } from '../src/physics.js'
 
 const mapping = [0, 1, 2, 3, 4]
 function hand(dx = 0, angle = 0, zoom = 1, flip = 1) {
@@ -180,6 +181,41 @@ test('outward arm controls retain travel near extension without stretching bones
   for (const limb of [middle, outer]) {
     near(limb.start.distanceTo(limb.joint), 0.94)
     near(limb.joint.distanceTo(limb.end), 0.94)
+  }
+})
+
+test('looser ordinary doll rig responds to small X/Y moves and keeps fixed bone lengths', () => {
+  const pose = (index, x, y, loose, preview = false) => {
+    const motion = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+    motion[index] = { x, y }
+    return poseRig(motion, preview, {}, loose).limbs[index]
+  }
+  for (const preview of [false, true]) {
+    for (const [index, sign] of [
+      [0, -1],
+      [4, 1],
+    ]) {
+      const baseline = pose(index, 0, 0, false, preview)
+      const rest = pose(index, 0, 0, true, preview)
+      const formerX = pose(index, sign * 0.2, 0, false, preview)
+      const movedX = pose(index, sign * 0.2, 0, true, preview)
+      const formerY = pose(index, 0, 0.2, false, preview)
+      const movedY = pose(index, 0, 0.2, true, preview)
+      assert.ok(sign * (movedX.end.x - rest.end.x) > sign * (formerX.end.x - baseline.end.x) + 0.1)
+      assert.ok(movedY.end.y - rest.end.y > formerY.end.y - baseline.end.y)
+      for (const v of [-1.3, 0, 1.3]) {
+        const limb = pose(index, v, v, true, preview)
+        near(limb.start.distanceTo(limb.joint), 0.94)
+        near(limb.joint.distanceTo(limb.end), 0.94)
+      }
+    }
+    for (const index of [1, 3]) {
+      const rest = pose(index, 0, 0, true, preview)
+      const raised = pose(index, 0, 0.3, true, preview)
+      assert.ok(raised.end.y > rest.end.y + 0.3)
+      near(raised.start.distanceTo(raised.joint), 0.97)
+      near(raised.joint.distanceTo(raised.end), 0.97)
+    }
   }
 })
 
@@ -376,4 +412,33 @@ test('real-scale close and rotated palms never force the doll into the hand', ()
       assert.equal(previous.fit, 0)
     }
   }
+})
+
+test('palm depth yields calibrated forward tilt independent of fingertip curls and mirror', () => {
+  function pitchHand(deg, flip = 1) {
+    const theta = (deg * Math.PI) / 180
+    const points = hand(0, 0, 1, flip)
+    const wristY = points[0].y
+    return points.map((p) => ({
+      x: p.x,
+      y: wristY + (p.y - wristY) * Math.cos(theta),
+      z: (((wristY - p.y) * 480) / 640) * Math.sin(theta),
+    }))
+  }
+  const tracker = new Tracker()
+  for (let i = 0; i < 6; i++) tracker.update(read(pitchHand(0)), i * 33, 0.35)
+  assert.ok(tracker.neutralOrientation)
+  near(tracker.neutralOrientation.pitch, 0)
+  const forward = read(pitchHand(55))
+  near(forward.pitch, (55 * Math.PI) / 180)
+  assert.equal(orientationAmount(forward, tracker.neutralOrientation), 1)
+  const reflected = read(pitchHand(-55, -1))
+  assert.equal(orientationAmount(reflected, tracker.neutralOrientation), 1)
+  const curled = pitchHand(0)
+  curled[20].y += 0.15
+  curled[20].z += 0.5
+  assert.equal(orientationAmount(read(curled), tracker.neutralOrientation), 0)
+  const noDepth = read(hand(0, Math.PI / 2))
+  assert.equal(noDepth.pitch, null)
+  assert.equal(orientationAmount(noDepth, tracker.neutralOrientation), 1)
 })

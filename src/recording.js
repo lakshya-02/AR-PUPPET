@@ -163,14 +163,25 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
   canvas.width = width
   canvas.height = height
   const stream = canvas.captureStream(30)
-  for (const track of audio?.stream?.getAudioTracks() || []) stream.addTrack(track)
-  const type = codec()
+  // Cleanup may race camera shutdown or the closing audio context. Always
+  // attempt every release; a stale track must not strand the final Blob promise.
+  const releaseInputs = () => {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop()
+      } catch {}
+    }
+    try {
+      audio?.release()
+    } catch {}
+  }
   let recorder
   try {
+    for (const track of audio?.stream?.getAudioTracks() || []) stream.addTrack(track)
+    const type = codec()
     recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream)
   } catch (error) {
-    for (const track of stream.getTracks()) track.stop()
-    audio?.release()
+    releaseInputs()
     throw error
   }
   /** @type {Blob[]} */
@@ -192,8 +203,7 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
   const release = () => {
     if (released) return
     released = true
-    for (const track of stream.getTracks()) track.stop()
-    audio?.release()
+    releaseInputs()
   }
   /** @param {Error} error */
   const fail = (error) => {

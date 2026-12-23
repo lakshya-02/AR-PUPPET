@@ -37,19 +37,19 @@ Character, calibration, motion, guitar and finger assignment settings belong to 
 - **Manual** leaves movement to your fingers and physics. **Dance** and **Walk** add movement to your current input. **Dance together** uses the same beat for both puppets. Return to Manual to stop the assistance.
 - **Story gestures** offers Wave, Bow, Jump and Nod. For hands-free cues turn on **Recognize gestures**. Fold your pinky to jump (except Circus Jester), ring and pinky to wave, index and middle to nod, or all four fingers to bow. Reopen to rearm. Keep recognition off while playing guitar to avoid overlapping cues. On supported browsers, enable offline English if requested, then click **Voice cue (English)** and say Wave, Bow, Jump or Nod. Listening is local and one-shot: allow microphone access if prompted, wait for the listening status, then say one exact word. The listening window lasts seven seconds after startup; startup itself times out after twelve seconds. It is unavailable during recording or pose playback. The gesture buttons are always the fallback.
 - **Folk stage** controls curtains, floor and warm light separately. **Audio** includes an optional original plucked accompaniment, volume and mute. Stop camera closes the audio context, clears accompaniment and returns the cast to manual preview.
-- **Motion style** offers Classic Wooden Marionette, Soft and Bouncy, Realistic Puppet, Cartoon Dancer, Ragdoll and Precision Control. The default favors quicker fingertip response while keeping visible gravity sag. The fixed-step spring model gives the body weighted sag and damped sway beneath moving hand controls; it is not a full rigid-body simulation. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced settings**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
+- **Motion style** defaults to Auto: calibrate an open upright palm, then tilt it sideways or toward the camera to move continuously from Classic Wooden Marionette through Natural Swing to Loose Ragdoll. Camera-off Auto uses each character’s tuned Classic control. Guitarist, Jester and Robot keep act-specific controls while Auto changes their hanging movement. Select any of the three styles manually for direct tuning. The fixed-step spring model gives the body weighted sag and damped sway beneath moving hand controls; it is not a full rigid-body simulation. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced settings**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
 
 ## Play the guitar
 
 Choose Music or select Guitarist, then allow sound. The instrument holds both hands in playing position. Your other strings still drive the head and feet. Open your hand between strokes.
 
-| Gesture                    | Response                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Flick index downward       | Strum the selected chord. Faster flexion plays louder. Raise Finger sensitivity for smaller gestures. |
-| Curl middle, ring or pinky | Pick a low, middle or high chord tone.                                                                |
-| Pinch thumb and index      | Advance the chord. Separate the fingers before repeating.                                             |
+| Gesture                    | Response                                                  |
+| -------------------------- | --------------------------------------------------------- |
+| Move your index finger     | Strum a chord. Faster or larger movements play louder.    |
+| Move middle, ring or pinky | Pick a low, middle or high chord tone.                    |
+| Pinch thumb and index      | Advance the chord. Separate the fingers before repeating. |
 
-**Assisted chords** follows C, G, Am, F on successive strums. Switch it off to keep the selected chord. The stage shows the active note or chord. Try the four play buttons, or drag the preview dots downward to practice. Press **Strum** if the browser has suspended sound. The guitar assignment uses physical fingers independently of string remapping.
+Easy play is enabled by default. Move your fingers sideways, upward or downward, then bring them back toward the open-hand position before playing again. Chords follow C, G, Am, F on successive strums, while single notes stay in the current chord. No music knowledge is required. In **Advanced settings → Guitar tuning**, turn **Assisted chords** off for deliberate downward flicks and curls with your selected chord, or adjust **Finger sensitivity**. The stage shows the active note or chord. Try the four play buttons or drag the preview dots to practice. Press **Strum** if the browser has suspended sound. The guitar assignment uses physical fingers independently of string remapping.
 
 ## Default strings
 

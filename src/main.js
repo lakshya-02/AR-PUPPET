@@ -23,7 +23,14 @@ import {
   resetJesterInput,
   updateJesterInteraction,
 } from './performance.js'
-import { Springs, settings, presets, ranges } from './physics.js'
+import {
+  Springs,
+  AutoMotionStyle,
+  characterMotionSettings,
+  settings,
+  presets,
+  ranges,
+} from './physics.js'
 import { Hand, assign, observations } from './hands.js'
 import { poseRig } from './rig.js'
 const $ = (selector) => document.querySelector(selector)
@@ -105,7 +112,7 @@ function defaults(index) {
     recognize: false,
     gesture: '',
     physics: settings(),
-    preset: Object.keys(presets)[0],
+    preset: 'Auto',
     sensitivity: 1.2,
     smoothing: 35,
     mapping: fingers.map((_, i) => i),
@@ -270,6 +277,8 @@ function prepare(p, w, h, now) {
     p.dynamics = dynamics = new Springs()
   }
   p.preview = !session
+  const useAuto = p.preset === 'Auto'
+  let physical = useAuto ? characterMotionSettings(p.character) : p.physics
   let motion
   if (session) {
     p.alpha = hand.neutral ? hand.opacity(now) : 0
@@ -284,7 +293,17 @@ function prepare(p, w, h, now) {
     if (!p.frame) p.visibleSince = now
     p.alpha *= clamp((now - p.visibleSince + 10) / 120, 0, 1)
     const projected = project(hand.pose, video.videoWidth, video.videoHeight, w, h, mirror.checked)
-    const depth = dynamics.hangDepth(projected.angle, now, hand.tracking && !hand.recovering)
+    const tracked = hand.tracking && !hand.recovering
+    if (useAuto) {
+      dynamics.autoMotion.update(hand.pose, hand.neutralOrientation, now, tracked)
+      physical = characterMotionSettings(p.character, dynamics.autoMotion.amount)
+    }
+    const depth = dynamics.hangDepth(
+      projected.angle,
+      now,
+      tracked,
+      useAuto ? dynamics.autoMotion.amount : 0,
+    )
     p.frame = hangFrame(projected, w, h, depth)
     if (!hand.tracking || hand.recovering) dynamics.resetSuspension()
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
@@ -305,7 +324,7 @@ function prepare(p, w, h, now) {
   }
   updateStroke(p, now)
   const began = metrics.hidden ? 0 : performance.now()
-  p.motion = dynamics.advance(motion, p.frame, now, p.physics, characters[p.character]?.speed || 1)
+  p.motion = dynamics.advance(motion, p.frame, now, physical, characters[p.character]?.speed || 1)
   if (!metrics.hidden) physicsMs += performance.now() - began
   const other = players[1 - p.index]
   p.toward = stageCast.duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
@@ -406,7 +425,31 @@ function renderKeyframes(state) {
   renderedSequence = state.sequence
   renderedSelection = state.selectedIndex
 }
+function updateMotionStyleUI() {
+  const active = selected()
+  const automatic = active.preset === 'Auto'
+  const liveDoll = automatic && !!session
+  const label = liveDoll ? active.dynamics.autoMotion.label : 'Classic Wooden Marionette'
+  const status = $('#motion-style-status')
+  const specialized = ['Guitarist', 'Jester', 'Robot'].includes(active.character)
+  const text = automatic
+    ? (specialized ? 'Auto hanging: ' : 'Auto: ') + label
+    : 'Manual: ' + active.preset
+  if (status.textContent !== text) status.textContent = text
+  if (automatic) {
+    const config = characterMotionSettings(
+      active.character,
+      liveDoll ? active.dynamics.autoMotion.amount : 0,
+    )
+    for (const key in ranges) {
+      const input = $('#' + key)
+      const value = String(Math.round(config[key]))
+      if (input.value !== value) slider(input, Number(value))
+    }
+  }
+}
 function updateAnimationUI() {
+  updateMotionStyleUI()
   const player = selected()
   const state = player.animation
   const sequence = state.sequence
@@ -616,6 +659,7 @@ $('#autoChord').onchange = (e) => {
   const g = selected().guitar
   g.assisted = e.target.checked
   g.next = false
+  g.resetInput()
 }
 $('#strumGain').oninput = (e) => {
   selected().guitar.sensitivity = e.target.value / 100
@@ -801,13 +845,16 @@ $('#sync').onclick = () => {
 }
 for (const id of ['warm', 'floor', 'curtains']) $('#' + id).onchange = refresh
 const preset = $('#preset')
+preset.add(new Option('Auto', 'Auto'))
 for (const name in presets) preset.add(new Option(name, name))
 preset.add(new Option('Custom', 'Custom'))
 preset.lastChild.disabled = true
+preset.lastChild.hidden = true
 preset.onchange = () => {
   const p = selected()
   p.preset = preset.value
   p.physics = settings(p.preset)
+  p.dynamics.autoMotion = new AutoMotionStyle()
   refresh()
 }
 for (const [key, [name, min, max]] of Object.entries(ranges)) {
@@ -819,6 +866,7 @@ for (const [key, [name, min, max]] of Object.entries(ranges)) {
   label.append(name, input, output)
   $('#physics').append(label)
   input.oninput = (e) => {
+    if (selected().preset === 'Auto') return
     selected().physics[key] = +e.target.value
     selected().preset = 'Custom'
     refresh()
@@ -867,13 +915,19 @@ function refresh() {
   $('#boards').hidden = !$('#floor').checked
   stage.classList.toggle('warm', $('#warm').checked)
   $('#guitar').hidden = active.character !== 'Guitarist'
+  $('#guitar-tuning').hidden = active.character !== 'Guitarist'
   $('#chord').value = active.guitar.chord
   $('#autoChord').checked = active.guitar.assisted
   slider($('#strumGain'), active.guitar.sensitivity * 100)
   setVolume()
+  preset.lastChild.hidden = active.preset !== 'Custom'
   preset.value = active.preset
   preset.title = active.preset
-  for (const key in ranges) slider($('#' + key), active.physics[key])
+  for (const key in ranges) {
+    const input = $('#' + key)
+    input.disabled = active.preset === 'Auto'
+    slider(input, active.physics[key])
+  }
   slider(sensitivity, active.sensitivity, '×')
   slider(smoothing, active.smoothing)
   updateCalibration()
@@ -1039,7 +1093,9 @@ $('#record-video').onclick = () => {
     active.start().catch((error) => recordingError(active, error))
     schedule()
   } catch (error) {
-    audioRecording?.release()
+    try {
+      audioRecording?.release()
+    } catch {}
     recording = null
     resetRecordingControls()
     $('#recording-status').textContent =

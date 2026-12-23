@@ -11,14 +11,124 @@ export const ranges = {
 }
 export const presets = {
   'Classic Wooden Marionette': [64, 100, 120, 63, 105, 30, 50],
+  'Natural Swing': [84, 95, 95, 48, 105, 55, 65],
+  'Loose Ragdoll': [100, 160, 65, 32, 155, 90, 90],
+}
+const styleNames = Object.keys(presets)
+// Keep historical names readable without presenting them as additional choices.
+const legacyPresets = {
   'Soft and Bouncy': [95, 85, 75, 36, 75, 73, 72],
   'Realistic Puppet': [90, 123, 145, 78, 115, 28, 32],
   'Cartoon Dancer': [95, 58, 116, 38, 62, 55, 100],
-  Ragdoll: [100, 160, 65, 32, 155, 90, 90],
+  Ragdoll: presets['Loose Ragdoll'],
   'Precision Control': [18, 50, 190, 98, 20, 5, 5],
 }
-export function settings(name = Object.keys(presets)[0]) {
-  return Object.fromEntries(Object.keys(ranges).map((key, i) => [key, presets[name][i]]))
+export function settings(name = styleNames[0]) {
+  const values = presets[name] || legacyPresets[name] || presets[styleNames[0]]
+  return Object.fromEntries(Object.keys(ranges).map((key, i) => [key, values[i]]))
+}
+
+export function orientationAmount(pose, neutral) {
+  if (!pose || !neutral) return 0
+  const radians = (n) => (n * Math.PI) / 180
+  const delta = pose.angle - neutral.angle
+  const roll = Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta)))
+  const pitch =
+    Number.isFinite(pose.pitch) && Number.isFinite(neutral.pitch)
+      ? Math.max(0, Math.abs(pose.pitch) - Math.abs(neutral.pitch))
+      : 0
+  const normalized = Math.max(
+    clamp((roll - radians(15)) / radians(75), 0, 1),
+    clamp((pitch - radians(10)) / radians(45), 0, 1),
+  )
+  return normalized * normalized * (3 - 2 * normalized)
+}
+
+export function motionSettings(amount) {
+  const t = clamp(amount, 0, 1) * 2
+  const index = Math.min(1, Math.floor(t))
+  const fraction = t - index
+  const a = presets[styleNames[index]],
+    b = presets[styleNames[index + 1]]
+  return Object.fromEntries(Object.keys(ranges).map((key, i) => [key, a[i] + (b[i] - a[i]) * fraction]))
+}
+
+// Character-specific defaults layer on top of the three style anchors.
+// Specialist acts keep their instrument/prop/servo control tuning while
+// the shared Auto orientation still drives their hanging depth.
+const characterOffsets = {
+  'Street Star': {},
+  Kathputli: {
+    weight: 12,
+    stiffness: -5,
+    damping: 4,
+    gravity: 6,
+    elasticity: 6,
+    jiggle: -6,
+    intensity: 4,
+  },
+  'Folk Dancer': {
+    weight: -12,
+    stiffness: 4,
+    damping: -5,
+    gravity: -6,
+    elasticity: 3,
+    jiggle: 8,
+    intensity: 4,
+  },
+  Guitarist: { weight: -5, stiffness: 12, damping: 7, elasticity: -8, jiggle: -7, intensity: -6 },
+  Jester: { weight: -8, stiffness: 6, damping: -3, elasticity: -4, jiggle: 4 },
+  Robot: {
+    weight: -10,
+    stiffness: 32,
+    damping: 14,
+    gravity: -4,
+    elasticity: -18,
+    jiggle: -28,
+    intensity: -15,
+  },
+}
+const specialistNames = new Set(['Guitarist', 'Jester', 'Robot'])
+
+export function characterMotionSettings(character, amount = 0) {
+  const base = motionSettings(specialistNames.has(character) ? 0 : amount)
+  const offsets = characterOffsets[character] || {}
+  for (const key in ranges)
+    base[key] = clamp(base[key] + (offsets[key] || 0), ranges[key][1], ranges[key][2])
+  return base
+}
+
+// Per-performer calibrated style. Continuous tuning avoids threshold snaps;
+// a separate hysteretic label makes the visible mode stable near boundaries.
+export class AutoMotionStyle {
+  amount = 0
+  label = styleNames[0]
+  baseline = null
+  last = null
+  config = settings()
+
+  update(pose, neutral, now, tracked) {
+    if (!neutral) return this.config
+    if (neutral !== this.baseline) {
+      this.amount = 0
+      this.label = styleNames[0]
+      this.baseline = neutral
+      this.last = now
+      this.config = settings()
+    }
+    if (!tracked) {
+      this.last = null
+      return this.config
+    }
+    const dt = this.last === null ? 0 : clamp(now - this.last, 0, 70)
+    this.last = now
+    this.amount += (orientationAmount(pose, neutral) - this.amount) * (1 - Math.exp(-dt / 180))
+    const index = styleNames.indexOf(this.label)
+    if (index < 2 && this.amount > (index === 0 ? 0.29 : 0.79)) this.label = styleNames[index + 1]
+    else if (index > 0 && this.amount < (index === 1 ? 0.21 : 0.71)) this.label = styleNames[index - 1]
+    this.config = motionSettings(this.amount)
+    return this.config
+  }
 }
 
 const step = 1 / 120
@@ -39,12 +149,13 @@ export class Springs {
   hangingVelocity = 0
   hangingTime = null
   hangingCarry = 0
+  autoMotion = new AutoMotionStyle()
 
   // A separate bounded vertical mode extends the virtual strings with gravity-like
   // fall/settling and retracts when the hand returns upright. Each actor owns its
   // own state and uses the same fixed 120Hz timestep as the limb springs.
-  hangDepth(angle, now, tracked = true) {
-    const target = hangAmount(angle)
+  hangDepth(angle, now, tracked = true, styleAmount = 0) {
+    const target = Math.max(hangAmount(angle), styleAmount)
     if (this.hangingDepth === null) this.hangingDepth = target
     if (!tracked) {
       this.hangingTime = null

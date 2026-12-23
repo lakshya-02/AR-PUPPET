@@ -540,7 +540,7 @@ export function buildActor(scene, name, parts) {
     root.position.set(x / 100, y / 100, 0)
     root.rotation.z = angle
     root.scale.set((side * scale) / 100, scale / 100, scale / 100)
-    const pose = poseRig(motion, preview, dynamics)
+    const pose = poseRig(motion, preview, dynamics, characters[name]?.loose === true)
     body.position.copy(pose.origin)
     body.rotation.set(dynamics.nod * 0.45, 0, pose.tilt)
     const cascade =

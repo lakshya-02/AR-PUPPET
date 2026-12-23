@@ -61,6 +61,43 @@ em::after {
   content: '';
   transform: rotate(-2deg);
 }
+/* A brief, local CSS-only silver sweep keeps the original title colours. */
+@supports (background-clip: text) and (color: light-dark(white, black)) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .title-sheen {
+      --title-highlight: light-dark(#4c5865, #bfc8d3);
+      background-image: linear-gradient(
+        110deg,
+        currentColor 40%,
+        var(--title-highlight) 50%,
+        currentColor 60%
+      );
+      background-size: 300% 100%;
+      background-position: 100% 0;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      transition: background-position 1.6s ease-in-out;
+      animation: title-sheen 1.8s ease-in-out 0.3s;
+    }
+    em.title-sheen {
+      --title-highlight: light-dark(#344d69, #ffb6ba);
+    }
+    h1:hover .title-sheen,
+    #demo h2:hover,
+    .disclosure summary:hover h2,
+    .disclosure summary:focus-visible h2 {
+      background-position: 0 0;
+    }
+  }
+  @keyframes title-sheen {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+}
 p {
   color: var(--muted);
   line-height: 1.65;
@@ -139,6 +176,7 @@ figcaption {
   justify-content: center;
   gap: 18px;
   margin: 32px auto 0;
+  letter-spacing: -0.01em;
 }
 figcaption span {
   display: flex;
@@ -163,16 +201,23 @@ main section:not(.poster) {
   padding: 64px 0;
   border-top: 1px solid var(--line);
 }
+#demo h2,
+.disclosure summary h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(30px, 3.6vw, 48px);
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
 #demo h2 {
   margin-bottom: 18px;
-  font-size: clamp(30px, 3.6vw, 48px);
-  letter-spacing: -0.06em;
 }
 #demo {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   align-items: center;
-  gap: clamp(28px, 5vw, 72px);
+  gap: clamp(32px, 6vw, 88px);
 }
 :root[data-theme='light'] #demo {
   padding: clamp(18px, 2.8vw, 42px);
@@ -254,7 +299,7 @@ main section:not(.poster) {
   font-size: 15px;
 }
 main section[aria-label='Privacy information'] {
-  padding: 12px 0 4px;
+  padding: 24px 0 18px;
 }
 :root[data-theme='light'] main section[aria-label='Privacy information'] {
   border-top: 0;
@@ -283,8 +328,6 @@ main section[aria-label='Privacy information'] {
 }
 .disclosure summary h2 {
   margin: 0;
-  font-size: clamp(28px, 3.6vw, 48px);
-  letter-spacing: -0.06em;
 }
 .disclosure summary > span {
   display: grid;
@@ -382,14 +425,14 @@ footer a {
     padding: 32px 0;
   }
   main section[aria-label='Privacy information'] {
-    padding: 10px 0 4px;
+    padding: 20px 0 16px;
   }
   #demo h2 {
     margin-bottom: 14px;
   }
   #demo {
     grid-template-columns: 1fr;
-    gap: 28px;
+    gap: 32px;
   }
   .demo-copy {
     max-width: none;
@@ -406,7 +449,7 @@ footer a {
     min-height: 64px;
   }
   .disclosure summary h2 {
-    font-size: 28px;
+    font-size: 30px;
   }
   .disclosure-content {
     padding: 0 0 18px;

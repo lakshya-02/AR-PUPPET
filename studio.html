@@ -96,6 +96,27 @@
             Video stays on this device.
             <a href="/#privacy">Privacy</a>
           </p>
+          <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
+          <label class="field">Character<select id="character"></select></label>
+          <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>
+          <button id="specialty" aria-pressed="false" hidden>Character act</button>
+          <small id="jester-guide" hidden
+            >With the default mapping, move your thumb or pinky to toss from its puppet hand, then return
+            to your calibrated open-hand pose. Other fingers control the puppet; the receiving hand
+            catches the ball. Turn off optional Story gesture recognition for uninterrupted
+            juggling.</small
+          >
+          <small id="jester-status" role="status" aria-live="polite" hidden
+            >Ready for a finger toss.</small
+          >
+          <section id="guitar" hidden>
+            <div id="play">
+              <button>Strum</button><button>Low</button><button>Mid</button><button>High</button>
+            </div>
+            <small
+              >Move your index to strum; middle, ring or pinky play notes. Or use the buttons.</small
+            >
+          </section>
           <details id="animation">
             <summary>Pose animation</summary>
             <p class="animation-help">
@@ -138,55 +159,6 @@
             </div>
             <output id="animation-status" role="status" aria-live="polite"></output>
           </details>
-          <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
-          <label class="field">Character<select id="character"></select></label>
-          <button id="specialty" aria-pressed="false" hidden>Character act</button>
-          <small id="jester-guide" hidden
-            >With the default mapping, move your thumb or pinky to toss from its puppet hand, then return
-            to your calibrated open-hand pose. Other fingers control the puppet; the receiving hand
-            catches the ball. Turn off optional Story gesture recognition for uninterrupted
-            juggling.</small
-          >
-          <small id="jester-status" role="status" aria-live="polite" hidden
-            >Ready for a finger toss.</small
-          >
-          <label class="field"
-            >Movement<select id="assist">
-              <option>Manual</option>
-              <option>Dance</option>
-              <option>Walk</option>
-            </select></label
-          ><label class="field">Motion style<select id="preset"></select></label>
-          <section id="guitar" hidden>
-            <label class="field"
-              >Chord<select id="chord">
-                <option>C</option>
-                <option>G</option>
-                <option>Am</option>
-                <option>F</option>
-              </select></label
-            >
-            <label class="toggle"
-              >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
-            /></label>
-            <label class="slider"
-              >Finger sensitivity<input
-                type="range"
-                id="strumGain"
-                min="50"
-                max="180"
-                value="125" /><output for="strumGain"></output
-            ></label>
-            <div id="play">
-              <button>Strum</button><button>Low</button><button>Mid</button><button>High</button>
-            </div>
-            <small
-              >Music uses Guitarist. Flick index down to strum. Curl middle, ring or pinky to pick a
-              note. Pinch thumb and index to change chords. Increase finger sensitivity for smaller
-              gestures.</small
-            >
-            <small>Voice cues are available in Solo, Duo and Circus, not Music.</small>
-          </section>
           <details id="sound">
             <summary>Audio</summary>
             <label class="slider"
@@ -231,9 +203,16 @@
             <label class="toggle">Warm lighting<input type="checkbox" id="warm" role="switch" /></label>
           </details>
 
-          <button id="calibrate" disabled>Calibrate pose</button>
           <details id="advanced">
             <summary>Advanced settings</summary>
+            <label class="field"
+              >Movement<select id="assist">
+                <option>Manual</option>
+                <option>Dance</option>
+                <option>Walk</option>
+              </select></label
+            ><label class="field">Motion style<select id="preset"></select></label>
+            <button id="calibrate" disabled>Calibrate pose</button>
             <label class="field"
               >Quality<select id="quality">
                 <option>Auto</option>
@@ -277,8 +256,39 @@
               ></output
             ></label>
 
+            <section id="guitar-tuning" hidden>
+              <h3>Guitar tuning</h3>
+              <label class="field"
+                >Chord<select id="chord">
+                  <option>C</option>
+                  <option>G</option>
+                  <option>Am</option>
+                  <option>F</option>
+                </select></label
+              >
+              <label class="toggle"
+                >Assisted chords<input type="checkbox" id="autoChord" role="switch" checked
+              /></label>
+              <label class="slider"
+                >Finger sensitivity<input
+                  type="range"
+                  id="strumGain"
+                  min="50"
+                  max="180"
+                  value="125" /><output for="strumGain"></output
+              ></label>
+              <small
+                >Pinch thumb and index to change chords. Adjust sensitivity for smaller gestures.</small
+              >
+            </section>
             <section id="mapping"><h3>Finger mapping</h3></section>
-            <section id="physics"><h3>Motion tuning</h3></section>
+            <section id="physics">
+              <h3>Motion tuning</h3>
+              <small
+                >Auto adjusts hanging motion with palm tilt. Upright = Classic, tilt = Natural Swing,
+                farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
+              >
+            </section>
             <section id="import">
               <h3>Import character</h3>
               <small
@@ -293,38 +303,25 @@
     </main>
     <dialog id="instructions" aria-labelledby="guide">
       <h2 id="guide">How to use</h2>
-      <p>
-        Drag a colored dot or focus it and use the arrow keys. Reset controls to return to the starting
-        pose.
-      </p>
       <ol>
+        <li><strong>Preview.</strong> Drag dots or focus them and use arrow keys.</li>
         <li>
-          Start the camera. Hold your palm open with wrist and fingertips visible. Solo accepts either
-          hand. Duo assigns your left hand to A and right to B. Pick A or B to edit their settings.
+          <strong>Camera.</strong> Open palm above puppet, wrist and fingertips visible. Hold still to
+          calibrate.
         </li>
         <li>
-          Keep your hand above the puppet, with fingertips visible and room below. Hold still until
-          tracking starts. To change your neutral pose, open your hand and press Calibrate pose.
+          <strong>Perform.</strong> Move fingers and tilt palm. Solo: either hand. Duo: left A, right B.
         </li>
-        <li>
-          Wiggle or curl one finger at a time. Turn your palm to tilt the puppet. Increase sensitivity
-          for bigger moves or smoothing for less jitter.
-        </li>
-        <li>
-          Choose a body part to swap two strings. Left and right refer to the preview. The puppet flips
-          with the hand and the camera.
-        </li>
+        <li><strong>Create.</strong> Capture poses, play sequences and record locally.</li>
       </ol>
       <p>
-        In Circus, move the thumb or pinky, then return to neutral, to toss a ball. With camera off,
-        Juggle demo plays a cascade. In Duo, use Dance together. Enable gesture recognition under Story
-        gestures to cue actions with your fingers.
+        <strong>Music:</strong> Move index to strum. <strong>Circus:</strong> Thumb/pinky toss; return to
+        neutral.
       </p>
       <p>
-        Music is a single Guitarist performance. Flick the index down, then straighten to rearm. Adjust
-        sound under Audio.
+        Story gestures: buttons or optional offline English voice (supported browsers only; not Music,
+        playback or recording). Stop camera ends tracking and sound.
       </p>
-      <p>Stop camera ends tracking and sound and returns to the preview.</p>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>
     <script type="module" src="/src/main.js"></script>
