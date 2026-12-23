@@ -322,7 +322,8 @@ function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
     ? clamp((frame?.scale || 0) * 0.34, 9, 20)
     : clamp(frame.scale * 0.3, stageCast.duo ? 12 : 16, 34)
   handles.forEach(({ button, line, pin }, i) => {
-    button.style.opacity = line.style.opacity = pin.style.opacity = alpha
+    button.style.opacity = alpha
+    line.style.opacity = pin.style.opacity = alpha * (frame?.fit ?? 1)
     if (!alpha) return
     button.style.setProperty('--size', size + 'px')
     line.style.strokeWidth = clamp(size * 0.084, 1.55, 2.65)
@@ -1078,15 +1079,21 @@ function onHands(hands, sourceWidth, sourceHeight) {
   stage.classList.toggle('tracked', count > 0)
   updateCalibration()
   const hand = selected().hand
+  const trackingLabel = (p) =>
+    p.frame?.fit < 0.9 && !p.animation.active ? 'Raise hand for room' : 'Tracking'
   const text = stageCast.duo
     ? stageCast.cast
         .map(
           (p) =>
-            p.name + ' · ' + (p.hand.tracking ? (p.hand.neutral ? 'Tracking' : 'Open hand') : 'Waiting'),
+            p.name +
+            ' · ' +
+            (p.hand.tracking ? (p.hand.neutral ? trackingLabel(p) : 'Open hand') : 'Waiting'),
         )
         .join('   ')
     : count
-      ? 'Tracking hand'
+      ? selected().frame?.fit < 0.9 && !selected().animation.active
+        ? 'Raise hand for room'
+        : 'Tracking hand'
       : hand.neutral
         ? 'Hand lost'
         : hand.stable

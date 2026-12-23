@@ -497,6 +497,9 @@ export function buildActor(scene, name, parts) {
       ? [red, gold, sky].map((mat, i) => {
           const ball = oval(root, mat, 0, 0, 0, 0.22, 0.22, 0.22)
           ball.name = 'juggle-ball-' + i
+          // Distinguish the juggling props from the fixed hat bells and nose.
+          const band = mesh(ball, new T.TorusGeometry(0.99, 0.055, 8, 32), white)
+          band.rotation.set(1.05, 0.3 * (i - 1), 0)
           ball.visible = false
           return ball
         })
@@ -514,6 +517,7 @@ export function buildActor(scene, name, parts) {
   let opacity = 1
   function update({ frame, motion, preview, dynamics, alpha, guitar, stroke, specialtyTime }) {
     const { x, y, angle, side, scale } = frame
+    alpha *= frame.fit ?? 1
     if (alpha !== opacity) {
       for (const mat of materials.values()) {
         mat.opacity = alpha
@@ -527,6 +531,25 @@ export function buildActor(scene, name, parts) {
     const pose = poseRig(motion, preview, dynamics)
     body.position.copy(pose.origin)
     body.rotation.set(dynamics.nod * 0.45, 0, pose.tilt)
+    const cascade = balls.length && specialtyTime != null ? sampleCascade(specialtyTime) : null
+    // Both wrist targets and airborne props are sampled in the same frame.
+    // A rigid torso transform preserves their geometry as the puppet moves.
+    if (cascade) {
+      for (const [index, target] of [
+        [0, cascade.hands[0]],
+        [4, cascade.hands[1]],
+      ]) {
+        const point = new V(target.x, target.y, target.z)
+          .applyAxisAngle(new V(0, 0, 1), pose.tilt)
+          .add(pose.origin)
+        pose.limbs[index] = solve(
+          pose.limbs[index].start,
+          point,
+          0.94,
+          new V(index === 0 ? -1 : 1, -1, 0),
+        )
+      }
+    }
     if (name === 'Guitarist') {
       const fret = [1.39, 1.22, 1.04, 0.89][['C', 'G', 'Am', 'F'].indexOf(guitar?.chord || 'C')]
       for (const i of [0, 4]) {
@@ -552,11 +575,15 @@ export function buildActor(scene, name, parts) {
     ends[2] = head.localToWorld(crown.copy(attachment))
     for (const [i, move] of limbs) ends[i] = move(pose.limbs[i], motion[i])
     if (balls.length) {
-      const positions =
-        specialtyTime == null ? null : sampleCascade(specialtyTime, pose.limbs[0].end, pose.limbs[4].end)
       balls.forEach((ball, i) => {
-        ball.visible = !!positions
-        if (positions) ball.position.copy(positions[i])
+        ball.visible = !!cascade
+        if (cascade) {
+          const { x, y, z } = cascade.balls[i]
+          ball.position
+            .set(x, y, z)
+            .applyAxisAngle(new V(0, 0, 1), pose.tilt)
+            .add(pose.origin)
+        }
       })
     }
 

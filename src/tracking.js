@@ -34,14 +34,16 @@ export function measure(landmarks, width, height) {
   const horizontal = (pt) => ((pt.x - x) * dy - (pt.y - y) * dx) / length
   const side = Math.sign(horizontal(p[17]) - horizontal(p[5]))
   if (!side || Math.abs(horizontal(p[17]) - horizontal(p[5])) < breadth * 0.4) return null
-  const local = tips.map((i) => ({
+  const localPoint = (i) => ({
     x: (side * horizontal(p[i])) / scale,
     y: ((p[i].x - x) * dx + (p[i].y - y) * dy) / length / scale,
-  }))
+  })
+  const local = tips.map(localPoint)
+  const palm = [0, 5, 9, 13, 17].map(localPoint)
   const open =
     tips.slice(1).every((i) => distance(p[i], wrist) > distance(p[i - 2], wrist) + scale * 0.09) &&
     distance(p[4], p[5]) > scale * 0.38
-  return { x, y, scale, angle, side, local, open }
+  return { x, y, scale, angle, side, local, palm, open }
 }
 
 export function project(pose, videoWidth, videoHeight, width, height, mirror) {
@@ -54,11 +56,13 @@ export function project(pose, videoWidth, videoHeight, width, height, mirror) {
     side = sign * pose.side
   const cos = Math.cos(angle),
     sin = Math.sin(angle)
-  const markers = pose.local.map((pt) => ({
+  const point = (pt) => ({
     x: x + scale * (side * pt.x * cos - pt.y * sin),
     y: y + scale * (side * pt.x * sin + pt.y * cos),
-  }))
-  return { x, y, scale, angle, side, markers }
+  })
+  const markers = pose.local.map(point)
+  const palm = pose.palm?.map(point)
+  return { x, y, scale, angle, side, markers, palm }
 }
 
 // Upright palm keeps the compact pose; the virtual hanging strings extend
@@ -72,42 +76,37 @@ export function hangAmount(angle) {
 // The hand is the control bar, not the body anchor. Keep its projected fingertips
 // untouched and suspend an upright marionette beneath the lowest part of the hand.
 export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
-  // The actual lowest fingertip defines the string bar. When fingers point up,
-  // cap it near the palm so the doll's head stays close to the hand, not the wrist.
-  // The downward palm-to-tip estimate only stabilizes curled downward-facing fingers.
-  const up = Math.max(0, Math.cos(hand.angle))
-  const down = Math.max(0, -Math.cos(hand.angle))
-  const support = Math.min(
-    hand.y + hand.scale * (0.1 * up - 1.16 * down),
-    ...hand.markers.map((tip) => tip.y),
-  )
-  const gap = clamp(hand.scale * 0.045, 8, 16)
+  // The projected wrist, knuckles and fingertips form the physical support.
+  // A small palm-edge allowance covers flesh beyond the landmark centers.
+  const support =
+    Math.min(
+      ...(hand.palm || [{ y: hand.y - hand.scale * 0.58 * Math.max(0, Math.cos(hand.angle)) }]).map(
+        (pt) => pt.y,
+      ),
+      ...hand.markers.map((tip) => tip.y),
+    ) - clamp(hand.scale * 0.075, 5, 18)
+  const gap = clamp(hand.scale * 0.065, 10, 18)
   const headClearance = 3.9
   const footClearance = 3.6
   const margin = clamp(height * 0.025, 8, 16)
   const fullHeight = headClearance + footClearance
   const normalSize = Math.min(hand.scale / 4.25, width / 6.5, (height - 2 * margin) / fullHeight)
-  // Raise the head slightly on upright hands; the rig clearance still prevents
-  // the puppet from jumping directly onto the fingertip bar.
-  const compactTop = support - gap + Math.min(16, hand.scale * 0.065) * up
-  // Fit the whole body into available space instead of keeping a fixed large size
-  // that crops its feet. At the bottom edge, keep a legible minimum and allow
-  // the doll to move into the hand's lower area rather than disappear off-screen.
-  const minimumSize = Math.min(normalSize, Math.max(10, normalSize * 0.4))
+  // Prefer visible gravity clearance over a forced minimum character size.
+  // Near the bottom the spare room first constrains the drop, then the character
+  // shrinks and fades, rather than jumping upward onto the user's hand.
+  const compactTop = support - gap
   const desiredDrop = clamp(hand.scale * 0.24, 12, 45) * clamp(depth, 0, 1)
-  const extraRoom = Math.max(0, compactTop - margin - fullHeight * minimumSize)
+  const extraRoom = Math.max(0, compactTop - margin - fullHeight * Math.min(normalSize, 10))
   const headTop = compactTop - Math.min(desiredDrop, extraRoom)
-  const scale = clamp((headTop - margin) / fullHeight, minimumSize, normalSize)
+  const scale = clamp((headTop - margin) / fullHeight, 0.1, normalSize)
+  const fit = clamp((scale - 2) / 8, 0, 1)
   const horizontalClearance = Math.min(width / 2, 2.8 * scale + 8)
   return {
     ...hand,
     x: clamp(hand.x, horizontalClearance, width - horizontalClearance),
-    y: clamp(
-      headTop - headClearance * scale,
-      margin + footClearance * scale,
-      height - margin - headClearance * scale,
-    ),
+    y: margin + footClearance * scale + Math.max(0, headTop - margin - fullHeight * scale),
     scale,
+    fit,
     // A suspended doll can sway with palm roll but gravity keeps it upright,
     // even when the user points their fingertips downward.
     angle: Math.sin(hand.angle) * 0.35,
@@ -173,6 +172,10 @@ export class Tracker {
         local: next.local.map((p, i) => ({
           x: mix(prev.local[i].x, p.x, t),
           y: mix(prev.local[i].y, p.y, t),
+        })),
+        palm: next.palm?.map((p, i) => ({
+          x: mix(prev.palm?.[i]?.x ?? p.x, p.x, t),
+          y: mix(prev.palm?.[i]?.y ?? p.y, p.y, t),
         })),
       }
       if (distance(this.pose, next) < next.scale * 0.1) this.recovering = false

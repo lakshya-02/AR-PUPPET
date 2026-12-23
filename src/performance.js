@@ -76,13 +76,8 @@ export function perform(player, now) {
   } else if (action === 'Nod') d.nod = 0.43 * Math.sin(4 * Math.PI * t) * arc
   if (specialty) {
     const blend = Math.min(1, elapsed / 180)
-    if (player.character === 'Jester') {
-      const beat = Math.sin((elapsed * Math.PI) / 450)
-      m[0].y += blend * (0.19 + 0.12 * beat)
-      m[4].y += blend * (0.19 - 0.12 * beat)
-      m[0].x += blend * 0.16
-      m[4].x -= blend * 0.16
-    } else {
+    // Jester wrists and balls share a dedicated cascade pose in the renderer.
+    if (player.character === 'Robot') {
       const servo = sampleRobot(elapsed)
       for (let i = 0; i < 5; i++) {
         m[i].x += blend * servo[i][0]
@@ -94,26 +89,83 @@ export function perform(player, now) {
   return specialty || !!player.action || assist !== 'Manual'
 }
 
-// Three balls leave alternating hands, with a catch/dwell between throws.
-// Sampling absolute elapsed time keeps recordings independent of display FPS.
-export function sampleCascade(elapsed, left, right) {
-  const beat = 450
-  const cycle = beat * 3
-  const flight = 950
-  return [0, 1, 2].map((i) => {
-    const time = Math.max(0, elapsed) + i * beat
-    const turn = Math.floor(time / cycle)
-    const fromLeft = (turn + i) % 2 === 0
-    const from = fromLeft ? left : right
-    const to = fromLeft ? right : left
-    const u = Math.min(1, (time % cycle) / flight)
-    const arc = 4 * u * (1 - u)
+// The cascade runs in torso-local coordinates. One release every beat, each
+// hand catches the opposite throw, carries it inward, then releases it again.
+const beat = 500
+const cycle = beat * 3
+const flight = 1200
+const dwell = cycle - flight
+const handPeriod = 2 * beat
+const catchX = 1.65
+const tossX = 0.9
+const catchY = 0.62
+const tossY = 0.76
+const wristZ = 1.08
+const height = 2.5
+const ballOffset = { y: 0.43, z: 0.37 }
+
+function wrist(side, caught, u) {
+  if (caught) {
+    // Cubic Hermite carry matches the incoming/outgoing ball velocities, so
+    // the hand cushions the catch, dips below the throw, then accelerates up.
+    const velocityX = ((catchX + tossX) * dwell) / flight
+    const velocityY = (dwell / flight) * 4 * height
+    const x = hermite(catchX, tossX, velocityX, -velocityX, u)
+    const y = hermite(
+      catchY,
+      tossY,
+      ((catchY - tossY) * dwell) / flight - velocityY,
+      ((catchY - tossY) * dwell) / flight + velocityY,
+      u,
+    )
+    return { x: side * x, y, z: wristZ }
+  }
+  // Empty wrist returns outward smoothly while the ball is in flight.
+  const v = u * u * (3 - 2 * u)
+  return {
+    x: side * (tossX + (catchX - tossX) * v),
+    y: tossY + (catchY - tossY) * v + 0.12 * Math.sin(Math.PI * u),
+    z: wristZ,
+  }
+}
+
+function hermite(a, b, va, vb, u) {
+  const u2 = u * u,
+    u3 = u2 * u
+  return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * va + (-2 * u3 + 3 * u2) * b + (u3 - u2) * vb
+}
+
+function heldBall(hand, side) {
+  return { x: hand.x, y: hand.y + ballOffset.y, z: hand.z + ballOffset.z, heldBy: side }
+}
+
+// Sampling a single elapsed clock makes the cascade deterministic at any
+// render rate. In flight, x is linear and y has constant downward acceleration;
+// in the catch/carry interval the ball is attached to exactly one hand.
+export function sampleCascade(elapsed) {
+  const time = Math.max(0, elapsed)
+  const hands = [-1, 1].map((side) => {
+    const release = side === -1 ? 0 : beat
+    const phase = (((time - release) % handPeriod) + handPeriod) % handPeriod
+    const empty = handPeriod - dwell
+    return phase < empty ? wrist(side, false, phase / empty) : wrist(side, true, (phase - empty) / dwell)
+  })
+  const balls = [0, 1, 2].map((i) => {
+    const t = time + i * beat
+    const turn = Math.floor(t / cycle)
+    const from = (turn + i) % 2 === 0 ? -1 : 1
+    const to = -from
+    const phase = t % cycle
+    if (phase >= flight) return heldBall(hands[to === -1 ? 0 : 1], to)
+    const u = phase / flight
     return {
-      x: from.x + (to.x - from.x) * u,
-      y: from.y + (to.y - from.y) * u + 0.25 + arc * 2.15,
-      z: from.z + (to.z - from.z) * u + 0.26 + arc * (fromLeft ? 0.42 : 0.08),
+      x: from * (tossX - (tossX + catchX) * u),
+      y: tossY + (catchY - tossY) * u + ballOffset.y + 4 * height * u * (1 - u),
+      z: wristZ + ballOffset.z,
+      heldBy: null,
     }
   })
+  return { hands, balls }
 }
 
 // Each servo beat holds a pose, then quickly transitions to the next one.

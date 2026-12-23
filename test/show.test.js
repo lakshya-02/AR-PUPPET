@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Scene } from 'three'
+import { Scene, Vector3 } from 'three'
 import { buildActor } from '../src/puppet.js'
 import { hangFrame } from '../src/tracking.js'
 import { characters, cue, perform, recognize, sampleCascade, sampleRobot } from '../src/performance.js'
@@ -107,21 +107,44 @@ test('built character rigs hang their real string attachments below fingertips',
   }
 })
 
-test('Jester cascade alternates catches with three finite, staggered balls', () => {
-  const left = { x: -2, y: 0, z: 0.25 }
-  const right = { x: 2, y: 0, z: 0.25 }
-  const sample = (t) => sampleCascade(t, left, right)
-  assert.equal(sample(0).length, 3)
-  assert.equal(sample(0)[0].x, left.x)
-  assert.equal(sample(950)[0].x, right.x)
-  assert.equal(sample(1200)[0].x, right.x)
-  assert.equal(sample(1350)[0].x, right.x)
-  assert.equal(sample(2300)[0].x, left.x)
-  assert.ok(sample(475)[0].y > left.y + 2)
-  for (let t = 0; t < 2700; t += 17) {
-    assert.ok(sample(t).every((p) => Object.values(p).every(Number.isFinite)))
+test('Jester cascade shares a deterministic clock for alternating releases and catches', () => {
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+  const sample = sampleCascade
+  const start = sample(0)
+  assert.equal(start.balls.length, 3)
+  assert.equal(start.balls[0].x, start.hands[0].x)
+  assert.equal(start.balls[0].heldBy, null)
+  const catchFrame = sample(1200)
+  assert.equal(catchFrame.balls[0].heldBy, 1)
+  assert.equal(catchFrame.balls[0].x, catchFrame.hands[1].x)
+  assert.ok(sample(1350).balls[0].y < catchFrame.balls[0].y)
+  const nextThrow = sample(1500)
+  assert.equal(nextThrow.balls[0].heldBy, null)
+  assert.equal(nextThrow.balls[0].x, nextThrow.hands[1].x)
+  assert.equal(sample(2700).balls[0].heldBy, -1)
+  assert.deepEqual(sample(3000), start)
+  for (let t = 0; t < 3000; t += 5) {
+    const { balls, hands } = sample(t)
+    const caught = balls.filter((p) => p.heldBy !== null)
+    assert.equal(new Set(caught.map((p) => p.heldBy)).size, caught.length)
+    for (const p of caught) {
+      const hand = hands[p.heldBy === -1 ? 0 : 1]
+      assert.ok(Math.abs(p.x - hand.x) < 1e-9)
+      assert.ok(Math.abs(p.y - hand.y - 0.43) < 1e-9)
+      assert.ok(Math.abs(p.z - hand.z - 0.37) < 1e-9)
+    }
+    for (let i = 0; i < 3; i++) {
+      assert.ok([balls[i].x, balls[i].y, balls[i].z].every(Number.isFinite))
+      for (let j = i + 1; j < 3; j++) assert.ok(distance(balls[i], balls[j]) > 0.44)
+      assert.ok(distance(balls[i], sample(t + 1).balls[i]) < 0.025)
+    }
   }
-  assert.deepEqual(sample(2700), sample(0))
+  // Constant second difference on ballistic y means constant acceleration;
+  // horizontal displacement is linear before the catch.
+  const [a, b, c, d] = [200, 300, 400, 500].map((t) => sample(t).balls[0])
+  assert.ok(Math.abs(a.y - 2 * b.y + c.y - (b.y - 2 * c.y + d.y)) < 1e-9)
+  assert.ok(a.y - 2 * b.y + c.y < 0)
+  assert.ok(Math.abs(a.x - 2 * b.x + c.x) < 1e-9)
 })
 
 test('Jester props follow the real rig and are hidden without the character act', () => {
@@ -140,6 +163,22 @@ test('Jester props follow the real rig and are hidden without the character act'
   p.specialtyTime = 600
   actor.update(p)
   assert.ok(balls[0].position.distanceTo(before) > 0.2)
+  // A held ball stays attached to the rig's actual wrist pin under scale,
+  // reflection, and tilt, not merely a separate animated sprite.
+  for (const [scale, side, angle] of [
+    [30, 1, 0],
+    [90, -1, 0.3],
+    [130, 1, -0.45],
+  ]) {
+    Object.assign(p.frame, { scale, side, angle })
+    for (let t = 1200; t < 1500; t += 15) {
+      p.specialtyTime = t
+      const pins = actor.update(p)
+      const ball = balls[0].getWorldPosition(new Vector3()).multiplyScalar(100)
+      assert.ok(ball.distanceTo(pins[4]) < scale * 0.62)
+      assert.ok(ball.distanceTo(pins[4]) > scale * 0.15)
+    }
+  }
   p.specialtyTime = null
   actor.update(p)
   assert.ok(balls.every((ball) => !ball.visible))
