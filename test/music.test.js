@@ -126,9 +126,9 @@ test('easy melody accepts every finger and both directions, accumulating small d
   )
   assert.deepEqual(
     heard.map((n) => n.pitches[0]),
-    [48, 55, 60, 69, 74, 50, 55, 62, 67, 76, 45, 57, 60, 67, 72, 48],
+    [48, 55, 60, 69, 74, 50, 55, 62, 67, 76, 45, 64, 60, 67, 72, 48],
   )
-  assert.ok(heard.every((n) => n.velocity >= 0.44 && n.velocity <= 0.76))
+  assert.ok(heard.every((n) => n.velocity >= 0.52 && n.velocity <= 0.82))
   assert.ok(heard.filter((n) => n.fingers[0] === 1).every((n) => n.pitches.length === 3))
   assert.ok(heard.filter((n) => n.fingers[0] !== 1).every((n) => n.pitches.length === 1))
   assert.deepEqual(
@@ -192,6 +192,23 @@ test('all five fingers have distinct audible roles and alternating picks need no
   assert.equal(g.read(all, neutral, 600), undefined, 'suppressed fingers never sound on a held pose')
 })
 
+test('two small consistent finger movements work with sparse phone samples, not jitter or idle', () => {
+  const g = new Guitar()
+  g.read(neutral, neutral, 0)
+  assert.equal(g.read(bend(3, 0.03), neutral, 180), undefined)
+  const small = g.read(bend(3, 0.067), neutral, 360)
+  assert.deepEqual(small.fingers, [3])
+  for (let t = 540; t < 1200; t += 180) assert.equal(g.read(bend(3, 0.067), neutral, t), undefined)
+  // A missing frame interval re-primes rather than replaying an unseen movement.
+  assert.equal(g.read(neutral, neutral, 1800), undefined)
+  assert.equal(g.read(bend(4, 0.03), neutral, 2000), undefined)
+  assert.deepEqual(g.read(bend(4, 0.067), neutral, 2200).fingers, [4])
+  g.resetInput()
+  g.read(neutral, neutral, 2300)
+  for (let t = 2400; t < 4000; t += 100)
+    assert.equal(g.read(bend(2, Math.sin(t) * 0.04), neutral, t), undefined)
+})
+
 test('manual play retains downward strums and chord progression survives intervening picks', () => {
   const manual = new Guitar()
   manual.assisted = false
@@ -216,6 +233,30 @@ test('warmer string excitation starts at zero and retains a bounded decaying wav
   assert.ok(samples.some((v) => Math.abs(v) > 0.1))
   assert.ok(samples.every((v) => Number.isFinite(v) && Math.abs(v) <= 1))
   assert.ok(samples.slice(-1000).every((v) => Math.abs(v) < 0.001))
+})
+
+test('guided strings have objectively fuller sustain and safe bounded samples across registers', () => {
+  const rate = 48000
+  const rms = (samples, a, b) =>
+    Math.sqrt(samples.slice(a, b).reduce((sum, v) => sum + v * v, 0) / (b - a))
+  for (const midi of [48, 60, 67, 72, 77]) {
+    const render = (guided) => {
+      let seed = 42
+      const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+      const samples = new Float32Array(rate * 1.8)
+      pluck(samples, rate, midi, random, guided)
+      assert.ok(samples.every((v) => Number.isFinite(v) && Math.abs(v) <= 1))
+      assert.equal(Math.abs(samples[0]), 0)
+      assert.ok(Math.abs(samples.at(-1)) < 0.001)
+      return samples
+    }
+    const original = render(false),
+      guided = render(true)
+    assert.ok(
+      rms(guided, 12000, 24000) > 2 * rms(original, 12000, 24000),
+      'sustained body, MIDI ' + midi,
+    )
+  }
 })
 
 test('easy melody responds to meaningful palm roll and pitch, not angle wrap or static holds', () => {
@@ -378,6 +419,62 @@ test('guided phrase accents bass gently and releases notes at their authored mus
   assert.equal(envelopes[0][0], 0)
   assert.ok(Math.abs(envelopes[0][1] - (3 + 0.68 * 0.65)) < 1e-6)
   assert.ok(gains[0].gain.value < 0.3)
+})
+
+test('guided guitar gain and compression are isolated from manual and recorded Duo output', () => {
+  const engine = new AudioEngine()
+  const gains = [],
+    routes = [],
+    starts = []
+  const compressor = {
+    threshold: {},
+    knee: {},
+    ratio: {},
+    attack: {},
+    release: {},
+    connect(dest) {
+      routes.push(['compressor', dest])
+    },
+  }
+  engine.output = {}
+  engine.ctx = {
+    state: 'running',
+    currentTime: 4,
+    sampleRate: 8000,
+    createDynamicsCompressor: () => compressor,
+    createGain() {
+      const node = {
+        gain: { value: 0, setTargetAtTime() {} },
+        connect(dest) {
+          routes.push(['gain', dest])
+        },
+      }
+      gains.push(node)
+      return node
+    },
+    createBuffer(_channels, size) {
+      const data = new Float32Array(size)
+      return { getChannelData: () => data }
+    },
+    createBufferSource: () => ({
+      connect() {},
+      start(when) {
+        starts.push(when)
+      },
+    }),
+  }
+  engine.play({ pitches: [55, 60, 64], velocity: 0.65 }, 4)
+  engine.play({ pitches: [55, 60, 64], velocity: 0.65, guided: true }, 5)
+  assert.ok(gains[1].gain.value > 2 * gains[0].gain.value)
+  assert.deepEqual(routes, [
+    ['gain', engine.output],
+    ['compressor', engine.output],
+    ['gain', compressor],
+  ])
+  assert.equal(compressor.threshold.value, -14)
+  assert.equal(compressor.ratio.value, 5)
+  assert.deepEqual(starts, [4, 4.014, 4.028, 5, 5.027, 5.054])
+  assert.equal(engine.buffers.size, 6, 'manual buffers are unaffected by guided synthesis')
 })
 
 test('original folk eight-beat phrase has distinct drum-led accents and bounded synthesized audio', () => {

@@ -20,6 +20,7 @@ import {
   sampleFolkDance,
   folkExpression,
   FolkClock,
+  GreetingGate,
   sampleJesterInteraction,
   sampleRobot,
   updateJesterInteraction,
@@ -698,4 +699,30 @@ test('roomier Duo stages amplify arm and step accents without changing beat, anc
       sampleFolkDance(0, character, 0, -1, 1),
     )
   }
+})
+
+test('Street Star greeting occurs once per stable open hand and never interrupts existing cues', () => {
+  const gate = new GreetingGate()
+  const ready = { tracked: true, open: true, allowed: true }
+  assert.equal(gate.update(0, { ...ready, tracked: false }), false)
+  assert.equal(gate.update(50, { ...ready, open: false }), false)
+  assert.equal(gate.update(100, ready), true)
+  for (let now = 130; now < 1000; now += 30) assert.equal(gate.update(now, ready), false)
+  assert.equal(gate.update(1100, { ...ready, tracked: false }), false)
+  assert.equal(gate.update(1200, ready), false, 'brief dropout does not greet again')
+  assert.equal(gate.update(2199, { ...ready, tracked: false }), false)
+  assert.equal(gate.update(2200, { ...ready, open: false }), false, 'reacquisition waits for open hand')
+  assert.equal(gate.update(2250, ready), true)
+  assert.equal(
+    gate.update(3400, { ...ready, allowed: false }),
+    false,
+    'authored or explicit action consumes greeting',
+  )
+  assert.equal(gate.update(3500, ready), false)
+  const p = player()
+  p.character = 'Street Star'
+  cue(p, 'Wave', 0)
+  const original = p.motion[0].x
+  assert.equal(perform(p, 525), true)
+  assert.equal(p.motion[0].x, original, 'greeting layers onto mapped motion rather than replacing it')
 })

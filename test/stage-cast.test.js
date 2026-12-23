@@ -118,7 +118,8 @@ test('physical coarse phone profile keeps Music default and forbids Duo on rotat
     [768, 1024, true, false],
     [1366, 768, false, false],
     [390, 844, false, false],
-    [600, 900, true, true],
+    [599, 900, true, true],
+    [600, 900, true, false],
   ]) {
     assert.equal(phoneProfile(width, height, coarse), expected)
   }

@@ -27,6 +27,7 @@ import {
   createJesterInteraction,
   autoDanceEligible,
   FolkClock,
+  GreetingGate,
   jesterHands,
   perform,
   recognize,
@@ -118,6 +119,7 @@ function defaults(index) {
     savedAnimations: new Map(),
     assist: 'Manual',
     folkState: null,
+    greeting: new GreetingGate(),
     action: '',
     started: -Infinity,
     specialtyStarted: null,
@@ -155,13 +157,14 @@ function setPlayerCharacter(player, character) {
   }
   player.character = character
 }
-function clearHands() {
+function clearHands(preserveGreeting = false) {
   for (const p of players) {
     p.hand = new Hand()
     p.frame = null
     p.guitar.resetInput()
     p.guitar.lastHit = -Infinity
     p.folkState = null
+    if (!preserveGreeting) p.greeting = new GreetingGate()
     p.gesture = p.action = ''
     p.started = -Infinity
     p.specialtyStarted = p.specialtyTime = null
@@ -898,8 +901,41 @@ function updateStageToolsPlacement() {
   holder.hidden = !external
 }
 portraitTools.addEventListener('change', updateStageToolsPlacement)
+function updateBasicControls() {
+  const move = (control, basic, advanced, primary) => {
+    const destination = primary ? basic : advanced
+    if (!control || !basic || !advanced) return
+    const focused = control.contains(document.activeElement) ? document.activeElement : null
+    destination.hidden = false
+    if (control.parentElement !== destination) {
+      destination.append(control)
+      focused?.focus({ preventScroll: true })
+    }
+    ;(primary ? advanced : basic).hidden = true
+  }
+  move(
+    $('#assist').closest('label'),
+    $('#basic-motion-slot'),
+    $('#advanced-motion-slot'),
+    stageCast.mode !== 'Music',
+  )
+  move(
+    $('#audio-controls'),
+    $('#basic-audio-slot'),
+    $('#advanced-audio-slot'),
+    stageCast.mode !== 'Solo',
+  )
+  const guide = $('#mode-guide')
+  if (guide)
+    guide.textContent = {
+      Solo: 'Open your palm to say hello.',
+      Music: 'Move any finger to play.',
+      Duo: 'Raise both hands to dance together.',
+    }[stageCast.mode]
+}
 function refresh() {
   updateStageToolsPlacement()
+  updateBasicControls()
   const active = selected()
   selects.forEach((select, i) => (select.value = active.mapping[i]))
   for (const p of players) {
@@ -970,6 +1006,7 @@ function setMode(name, transition = null, unlock = true) {
     audio.autoBacking(false)
     for (const p of players) {
       p.folkState = null
+      p.greeting = new GreetingGate()
       p.specialtyStarted = p.specialtyTime = null
       resetJesterInteraction(p.jesterInteraction)
     }
@@ -1170,12 +1207,12 @@ cameraSource.onchange = () => {
   preferredDeviceId = cameraSource.value
   if (!preferredDeviceId || preferredDeviceId === session.id) return
   const previous = session
-  disconnect()
+  disconnect(true)
   start(previous, null, preferredDeviceId, previous.side)
 }
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
-function disconnect() {
+function disconnect(preserveGreeting = false) {
   audio.autoBacking(false)
   voice?.stop()
   if (session && recording) void stopRecording()
@@ -1187,7 +1224,7 @@ function disconnect() {
   release(video.srcObject)
   video.srcObject = null
   stage.classList.remove('tracked')
-  clearHands()
+  clearHands(preserveGreeting)
 }
 function stopAudio() {
   audio.stop()
@@ -1242,6 +1279,17 @@ function onHands(hands, sourceWidth, sourceHeight) {
         player.gesture = gesture
       }
     }
+    if (
+      stageCast.mode === 'Solo' &&
+      player.character === 'Street Star' &&
+      player.greeting.update(now, {
+        tracked: hand.tracking && !!hand.neutral && !hand.recovering,
+        open: !!hand.pose?.open,
+        allowed:
+          !player.animation.active && !player.action && !player.gesture && now - player.started > 1050,
+      })
+    )
+      act(player, 'Wave', now)
   }
   stage.classList.toggle('tracked', count > 0)
   updateCalibration()
@@ -1276,7 +1324,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
   const current = {}
   session = current
   cameraSource.disabled = true
-  clearHands()
+  clearHands(!!previous || !!recovering)
   message()
   if (!previous && !recovering && stageCast.cast.some((p) => p.character === 'Guitarist')) soundOn()
   camera.querySelector('span').textContent = 'Stop camera'
@@ -1314,7 +1362,9 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     current.dispose = track(
       video,
       () => stageCast.cast.length,
-      clearHands,
+      () => {
+        if (session === current) clearHands(true)
+      },
       () => {
         status.textContent = 'Show an open hand'
         if (recovering) {
@@ -1336,7 +1386,9 @@ async function start(previous = null, recovering = null, deviceId = null, side =
           flip.setAttribute('aria-label', flip.title)
         })
       },
-      onHands,
+      (hands, width, height) => {
+        if (session === current) onHands(hands, width, height)
+      },
       () => {
         if (session === current) stop('Hand tracking failed. Check your connection and start again.')
       },
@@ -1344,7 +1396,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
   } catch (e) {
     if (session !== current) return
     if (previous) {
-      disconnect()
+      disconnect(true)
       if (deviceId) preferredDeviceId = previous.id || ''
       return start(null, previous)
     }
@@ -1362,7 +1414,7 @@ $('#quality').onchange = schedule
 flip.onclick = () => {
   if (flip.hidden || !session?.next) return
   const previous = session
-  disconnect()
+  disconnect(true)
   start(previous)
 }
 camera.onclick = () => {

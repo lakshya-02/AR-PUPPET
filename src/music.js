@@ -42,8 +42,8 @@ const fingerPhrases = [
     [72, 77],
   ],
 ]
-const holds = [0.76, 0.39, 0.43, 0.55, 0.67]
-const accents = [0.08, 0, 0.025, 0.06]
+const holds = [1.0, 0.64, 0.68, 0.74, 0.86]
+const accents = [0.12, 0, 0.075, 0.025]
 const angleDistance = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 export function noteName(midi) {
   return (
@@ -100,17 +100,31 @@ export class Guitar {
     )
     const input = this.melodyInput
     if (!input || now < input.time || now - input.time > 450) {
-      this.melodyInput = { anchors: snapshot(), angles, time: now, struck: [] }
+      this.melodyInput = { anchors: snapshot(), previous: snapshot(), angles, time: now, struck: [] }
       return
     }
     input.time = now
-    const threshold = 0.12 / this.sensitivity
+    const threshold = 0.11 / this.sensitivity
     const moved = []
     for (let i = 0; i < local.length; i++) {
       const point = local[i],
         anchor = input.anchors[i]
-      const distance = Math.hypot(point.x - anchor.x, point.y - anchor.y)
-      if (distance >= threshold) {
+      const dx = point.x - anchor.x,
+        dy = point.y - anchor.y
+      const distance = Math.hypot(dx, dy)
+      const px = input.previous[i].x - anchor.x,
+        py = input.previous[i].y - anchor.y
+      const priorDistance = Math.hypot(px, py)
+      // A smaller excursion is enough when two successive observations
+      // deliberately travel in the same direction. Static poses and
+      // alternating sub-threshold camera noise do not accumulate.
+      const coherent =
+        priorDistance >= 0.023 / this.sensitivity &&
+        distance >= 0.079 / this.sensitivity &&
+        distance - priorDistance >= 0.016 / this.sensitivity &&
+        dx * px + dy * py > 0.8 * distance * priorDistance
+      input.previous[i] = { x: point.x, y: point.y }
+      if (distance >= threshold || coherent) {
         // Rebase on every meaningful excursion, even during debounce. A held
         // pose cannot become a delayed note when the shared cooldown expires.
         input.anchors[i] = { x: point.x, y: point.y }
@@ -148,7 +162,9 @@ export class Guitar {
     for (const { finger, travel: distance } of selected) {
       input.struck[finger] = now
       const notes = phrase[finger]
-      pitches.push(...(finger === 1 ? notes : [notes[beat % notes.length]]))
+      pitches.push(
+        ...(finger === 1 ? (beat === 3 ? [...notes].reverse() : notes) : [notes[beat % notes.length]]),
+      )
       travel = Math.max(travel, distance)
       duration = Math.max(duration, holds[finger])
     }
@@ -158,11 +174,12 @@ export class Guitar {
     this.lastHit = now
     this.lastFingers = fingers
     this.lastEvent = fingers.includes(1) ? this.chord : noteName(pitches[0])
-    this.velocity = clamp(0.44 + travel * 0.55 + accents[beat], 0.44, 0.76)
+    this.velocity = clamp(0.52 + travel * 0.4 + accents[beat], 0.52, 0.82)
     this.hits++
     return {
       pitches: [...new Set(pitches)],
       fingers,
+      guided: true,
       bass: beat === 0 && !fingers.includes(0) ? phrase[0][0] : undefined,
       duration,
       velocity: this.velocity,
@@ -210,22 +227,22 @@ export class Guitar {
 }
 
 // Karplus–Strong string with a short noise excitation and a low-pass feedback loop.
-export function pluck(samples, rate, midi, random = Math.random) {
+export function pluck(samples, rate, midi, random = Math.random, guided = false) {
   const period = Math.round(rate / (440 * 2 ** ((midi - 69) / 12)))
   // Smooth the excitation for a warmer acoustic-string attack rather than a
   // harsh click; the feedback delay still produces the selected pitch.
   let excitation = 0
   for (let i = 0; i < Math.min(period, samples.length); i++) {
     excitation = 0.32 * excitation + 0.68 * (random() * 2 - 1)
-    samples[i] = excitation
+    samples[i] = guided ? 0.68 * excitation + 0.32 * Math.sin((2 * Math.PI * i) / period) : excitation
   }
   for (let i = period; i < samples.length; i++) {
     const j = i - period
-    samples[i] = 0.496 * (samples[j] + samples[j + 1])
+    samples[i] = (guided ? 0.4992 : 0.496) * (samples[j] + samples[j + 1])
   }
-  const attack = Math.max(1, Math.round(rate * 0.0015))
+  const attack = Math.max(1, Math.round(rate * (guided ? 0.003 : 0.0015)))
   for (let i = 0; i < samples.length; i++)
-    samples[i] *= Math.min(1, i / attack) * (1 - i / samples.length) ** 2
+    samples[i] *= Math.min(1, i / attack) * (1 - i / samples.length) ** (guided ? 1.3 : 2)
 }
 
 export class AudioEngine {
@@ -283,28 +300,48 @@ export class AudioEngine {
       },
     }
   }
-  play({ pitches, velocity, bass, duration }, when = this.ctx?.currentTime, destination = this.output) {
+  play(
+    { pitches, velocity, bass, duration, guided = false },
+    when = this.ctx?.currentTime,
+    destination = this.output,
+  ) {
     if (this.ctx?.state !== 'running') {
       // A fresh explicit click may still be unlocking sound while the first
       // gesture arrives. Keep at most its latest note, never auto-resume here.
       if (!this.ctx || this.resuming?.context !== this.ctx) return false
-      this.pendingNote = { event: { pitches, velocity, bass, duration }, at: performance.now() }
+      this.pendingNote = { event: { pitches, velocity, bass, duration, guided }, at: performance.now() }
       return true
     }
     const ctx = this.ctx
     const gain = ctx.createGain()
-    gain.gain.value = (velocity * 0.43) / Math.sqrt(pitches.length + (bass == null ? 0 : 0.25))
+    gain.gain.value =
+      (velocity * (guided ? 0.88 : 0.43)) / Math.sqrt(pitches.length + (bass == null ? 0 : 0.25))
     if (duration) gain.gain.setTargetAtTime?.(0, when + duration * 0.65, duration * 0.18)
+    // Only the new guided guitar voice passes through this compressor.
+    // Duo field recording and manual guitar keep their original levels.
+    if (guided && destination === this.output && ctx.createDynamicsCompressor) {
+      if (!this.guidedBus) {
+        this.guidedBus = ctx.createDynamicsCompressor()
+        this.guidedBus.threshold.value = -14
+        this.guidedBus.knee.value = 18
+        this.guidedBus.ratio.value = 5
+        this.guidedBus.attack.value = 0.003
+        this.guidedBus.release.value = 0.12
+        this.guidedBus.connect(destination)
+      }
+      destination = this.guidedBus
+    }
     gain.connect(destination)
     const voices = bass == null ? pitches : [...pitches, bass]
     voices.forEach((midi, i) => {
-      if (!this.buffers.has(midi)) {
+      const key = guided ? `guided:${midi}` : midi
+      if (!this.buffers.has(key)) {
         const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.8), ctx.sampleRate)
-        pluck(buffer.getChannelData(0), ctx.sampleRate, midi)
-        this.buffers.set(midi, buffer)
+        pluck(buffer.getChannelData(0), ctx.sampleRate, midi, Math.random, guided)
+        this.buffers.set(key, buffer)
       }
       const source = ctx.createBufferSource()
-      source.buffer = this.buffers.get(midi)
+      source.buffer = this.buffers.get(key)
       if (i === pitches.length) {
         const accompaniment = ctx.createGain()
         accompaniment.gain.value = 0.36
@@ -313,7 +350,7 @@ export class AudioEngine {
         source.start(when)
       } else {
         source.connect(gain)
-        source.start(when + i * 0.014)
+        source.start(when + i * (guided ? 0.027 : 0.014))
       }
     })
     return true
@@ -389,7 +426,7 @@ export class AudioEngine {
     this.recordedFolk?.dispose()
     this.stopBacking()
     if (this.ctx && this.ctx.state !== 'closed') this.ctx.close().catch(() => {})
-    this.ctx = this.output = null
+    this.ctx = this.output = this.guidedBus = null
     this.buffers.clear()
   }
 }

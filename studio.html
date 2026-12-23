@@ -67,7 +67,10 @@
           <svg id="threads" aria-hidden="true"></svg>
           <div id="markers"></div>
         </div>
-        <div id="status" role="status">Camera off</div>
+        <div id="stage-caption">
+          <div id="status" role="status">Camera off</div>
+          <small id="mode-guide">Open your palm to say hello.</small>
+        </div>
         <button id="flip" hidden aria-label="Switch camera">
           <svg viewBox="0 0 24 24">
             <path d="M3 10a9 9 0 0 1 15-5l3 3m0-6v6h-6M21 14a9 9 0 0 1-15 5l-3-3m0 6v-6h6" />
@@ -91,8 +94,13 @@
           <div class="character-row">
             <span>Cast</span><strong id="cast-label" aria-live="polite">Street Star</strong>
             <select id="character" aria-label="Character" hidden disabled></select>
+            <button id="reset" aria-label="Reset controls" title="Reset controls">
+              <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
+            </button>
           </div>
           <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>
+          <div id="basic-motion-slot"></div>
+          <div id="basic-audio-slot"></div>
           <small id="jester-status" role="status" aria-live="polite" hidden
             >Ready for a finger toss.</small
           >
@@ -102,9 +110,6 @@
               <div id="players" hidden>
                 <button>A · Left hand</button><button>B · Right hand</button>
               </div>
-              <button id="reset" aria-label="Reset controls" title="Reset controls">
-                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
-              </button>
             </div>
             <button id="specialty" aria-pressed="false" hidden>Character act</button>
             <small id="jester-guide" hidden
@@ -167,12 +172,16 @@
             </details>
             <details id="sound">
               <summary>Audio</summary>
-              <label class="slider"
-                >Volume<input type="range" id="volume" min="0" max="100" value="65" /><output
-                  for="volume"
-                ></output
-              ></label>
-              <label class="toggle">Mute<input type="checkbox" id="mute" role="switch" /></label>
+              <div id="advanced-audio-slot">
+                <div id="audio-controls">
+                  <label class="slider"
+                    >Volume<input type="range" id="volume" min="0" max="100" value="65" /><output
+                      for="volume"
+                    ></output
+                  ></label>
+                  <label class="toggle">Mute<input type="checkbox" id="mute" role="switch" /></label>
+                </div>
+              </div>
               <label class="toggle"
                 >Folk accompaniment<input type="checkbox" id="backing" role="switch"
               /></label>
@@ -226,13 +235,16 @@
 
             <details id="advanced">
               <summary>Motion &amp; tracking</summary>
-              <label class="field"
-                >Movement<select id="assist">
-                  <option>Manual</option>
-                  <option>Dance</option>
-                  <option>Walk</option>
-                </select></label
-              ><label class="field">Motion style<select id="preset"></select></label>
+              <div id="advanced-motion-slot">
+                <label class="field"
+                  >Movement<select id="assist">
+                    <option>Manual</option>
+                    <option>Dance</option>
+                    <option>Walk</option>
+                  </select></label
+                >
+              </div>
+              <label class="field">Motion style<select id="preset"></select></label>
               <button id="calibrate" disabled>Calibrate pose</button>
               <label class="field"
                 >Quality<select id="quality">

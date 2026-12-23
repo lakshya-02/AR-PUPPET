@@ -12,7 +12,7 @@ const defaults = {
  * @param {boolean} coarse
  */
 export function phoneProfile(width, height, coarse) {
-  return !!coarse && Math.min(width, height) > 0 && Math.min(width, height) <= 600
+  return !!coarse && Math.min(width, height) > 0 && Math.min(width, height) < 600
 }
 
 /** @param {string} character */

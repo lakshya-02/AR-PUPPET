@@ -24,6 +24,20 @@ export function cue(player, name, now) {
   player.started = now
 }
 
+// A greeting belongs to a new stable open-hand acquisition, not a detector frame.
+export class GreetingGate {
+  armed = true
+  lastTracked = null
+  update(now, { tracked, open, allowed }) {
+    if (this.lastTracked !== null && now - this.lastTracked >= 1000) this.armed = true
+    if (!tracked) return false
+    this.lastTracked = now
+    if (!open || !this.armed) return false
+    this.armed = false
+    return allowed
+  }
+}
+
 const jesterRelease = 0.28
 const jesterRearm = 0.12
 const jesterFlight = 1000
@@ -359,15 +373,15 @@ export function sampleFolkDance(beatMs, character, index = 0, side = 1, expressi
   const space = clamp(expression, 0, 1)
   return {
     limbs: a.limbs.map(([x, y], j) => {
-      const extra = j === 0 || j === 4 ? 0.18 : j === 2 ? 0.08 : 0.12
+      const extra = j === 0 || j === 4 ? 0.22 : j === 2 ? 0.1 : 0.16
       return [
         mix(x, b.limbs[j][0]) * amplitude * (1 + extra * space),
         mix(y, b.limbs[j][1]) * amplitude * (1 + extra * space),
       ]
     }),
-    sway: mix(a.sway, b.sway) * (dancer ? 1 : 0.92) * (1 + 0.1 * space),
+    sway: mix(a.sway, b.sway) * (dancer ? 1 : 0.92) * (1 + 0.12 * space),
     bob: mix(a.bob, b.bob) * (dancer ? 1 : 0.72) * (1 + 0.08 * space) + accent,
-    nod: mix(a.nod, b.nod) * (dancer ? 0.7 : 1),
+    nod: mix(a.nod, b.nod) * (dancer ? 0.7 : 1) * (1 + 0.1 * space),
   }
 }
 

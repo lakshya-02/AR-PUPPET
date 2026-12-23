@@ -375,6 +375,40 @@ video.mirrored {
   padding: 9px 12px;
   max-width: calc(100% - 84px);
 }
+#stage-caption {
+  position: absolute;
+  z-index: 2;
+  top: 16px;
+  left: 16px;
+  max-width: calc(100% - 84px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+#stage-caption #status {
+  position: static;
+  max-width: 100%;
+}
+.live #stage-caption {
+  max-width: calc(100% - 132px);
+}
+#mode-guide {
+  max-width: min(260px, 100%);
+  margin: 0;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+#stage.clean-preview #mode-guide,
+#stage.live.tracked #mode-guide,
+#stage:has(#notice:not([hidden])) #mode-guide {
+  display: none;
+}
 #status:before {
   content: '';
   width: 9px;
@@ -623,6 +657,13 @@ dialog form {
     left: 8px;
     top: 8px;
     padding: 8px;
+  }
+  #stage-caption {
+    top: 8px;
+    left: 8px;
+  }
+  #mode-guide {
+    font-size: 11px;
   }
   #expand {
     top: 8px;
@@ -907,6 +948,9 @@ dialog form {
   align-items: center;
   gap: 6px;
 }
+#controls .advanced-character-tools:not(:has(#players:not([hidden]))) {
+  display: none;
+}
 #controls .advanced-character-tools #players {
   flex: 1;
   min-width: 0;
@@ -920,6 +964,7 @@ dialog form {
   font-weight: 560;
 }
 #cast-label {
+  flex: 1;
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
@@ -947,6 +992,33 @@ small,
   border: 1px solid var(--edge);
   padding: 0 8px;
 }
+#basic-motion-slot:not(:has(> *)),
+#basic-audio-slot:not(:has(> *)),
+#advanced-motion-slot:not(:has(> *)),
+#advanced-audio-slot:not(:has(> *)) {
+  display: none;
+}
+#basic-audio-slot #audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#basic-audio-slot .slider {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+#basic-audio-slot input[type='range'] {
+  min-width: 36px;
+  max-width: none;
+}
+#basic-audio-slot output {
+  min-width: 2.8em;
+}
+#basic-audio-slot .toggle {
+  flex: none;
+  gap: 6px;
+}
 #controls .field select,
 #mapping select {
   width: 68%;
@@ -955,12 +1027,16 @@ small,
 }
 /* Explicit columns keep all advanced dropdowns aligned even when platform
    fonts have a wider label or the sidebar reserves a scrollbar gutter. */
-#advanced > .field {
+#advanced > .field,
+#advanced-motion-slot > .field,
+#basic-motion-slot > .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 66%);
   overflow-wrap: anywhere;
 }
-#controls #advanced > .field select {
+#controls #advanced > .field select,
+#controls #advanced-motion-slot > .field select,
+#controls #basic-motion-slot > .field select {
   width: 100%;
   margin-left: 0;
 }

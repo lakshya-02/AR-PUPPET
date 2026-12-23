@@ -277,13 +277,16 @@ async function check(type) {
       assert.ok(await $('#cast-label').isVisible())
       assert.ok(await $('#character').isHidden())
       assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo'])
-      assert.ok(await $('#reset').isHidden())
+      assert.ok(await $('#reset').isVisible())
       assert.ok(await $('#play').isHidden())
       assert.ok(await $('#specialty').isHidden())
       assert.ok(await $('#players').isHidden())
       assert.ok(await $('#intro').isHidden())
       assert.ok(await $('#motion-style-status').isVisible())
-      assert.ok(await $('#assist').isHidden())
+      assert.ok(await $('#assist').isVisible())
+      assert.ok(await $('#volume').isHidden())
+      assert.ok(await $('#mute').isHidden())
+      assert.ok(await $('#mode-guide').isVisible())
       assert.ok(await $('#preset').isHidden())
       assert.ok(await $('#calibrate').isHidden())
       assert.ok(await $('#more-tools > summary').isVisible())
@@ -319,9 +322,7 @@ async function check(type) {
     await $('#preset').selectOption('Auto')
     assert.match(await $('#motion-style-status').innerText(), /Auto: Classic/)
     const fields = await p.evaluate(() =>
-      ['#assist', '#preset', '#quality'].map(
-        (id) => document.querySelector(id).getBoundingClientRect().x,
-      ),
+      ['#preset', '#quality'].map((id) => document.querySelector(id).getBoundingClientRect().x),
     )
     assert.ok(
       Math.max(...fields) - Math.min(...fields) < 2,
@@ -384,6 +385,11 @@ async function check(type) {
       assert.equal(await $('#theatre').isVisible(), name === 'Duo')
       assert.equal(await $('#stage.theatre').count(), name === 'Duo' ? 1 : 0)
       assert.equal(await $('#guitar').isVisible(), name === 'Music')
+      assert.ok(await $('#reset').isVisible())
+      assert.equal(await $('#basic-motion-slot').locator('#assist').count(), name === 'Music' ? 0 : 1)
+      assert.equal(await $('#basic-audio-slot').locator('#volume').count(), name === 'Solo' ? 0 : 1)
+      assert.equal(await $('#volume').isVisible(), name !== 'Solo')
+      assert.equal(await $('#mute').isVisible(), name !== 'Solo')
       assert.ok(await $('#chord').isHidden())
       await $('#advanced summary').click()
       assert.ok(await $('#import').isHidden())
@@ -407,6 +413,7 @@ async function check(type) {
         if (supportsGlass) assert.match(await glass(), /blur\(12px\)/)
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
+        assert.ok(await $('#mode-guide').isHidden())
         assert.equal(await glass(), 'none')
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
