@@ -305,6 +305,20 @@ main section:not(.poster) {
   margin-bottom: 5px;
   font-size: 17px;
   letter-spacing: -0.025em;
+  color: var(--mode-accent, var(--ink));
+}
+/* Muted accents distinguish mode titles without changing the card palette. */
+.mode-solo {
+  --mode-accent: light-dark(#a42935, #ff8b8e);
+}
+.mode-music {
+  --mode-accent: light-dark(#a75608, #f5ba73);
+}
+.mode-duo {
+  --mode-accent: light-dark(#147a67, #72cbb4);
+}
+.mode-robot {
+  --mode-accent: light-dark(#49668e, #9cb3d7);
 }
 .mode-upcoming,
 .mode-device {
