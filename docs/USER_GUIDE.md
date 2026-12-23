@@ -62,7 +62,7 @@ Easy play is enabled by default. Any deliberate finger movement, including rever
 
 Left and right refer to the puppet in the camera-off preview. The rig reflects with the hand so the thumb and pinky stay on the outside. **Mirror camera** flips video, rig and markers together without changing calibration. Each mapping dropdown swaps two assignments to keep one finger per endpoint. **Show strings** hides or restores the lines and attachment points while leaving fingertip markers visible.
 
-Increase **Sensitivity** for more travel. Lower **Smoothing** for faster response, or raise it for a steadier pose. **Show markers** toggles the dots independently. **Reset controls** returns to Solo, restores the default cast and settings and stops sound.
+Increase **Sensitivity** for more travel. Lower **Smoothing** for faster response, or raise it for a steadier pose. **Show markers** toggles the dots independently. **Reset controls** returns to Music, restores the default cast and settings and stops sound.
 
 ## How it works
 

@@ -4,7 +4,7 @@ import { track } from './capture.js'
 import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
 import { Timeline } from './timeline.js'
 import { SoloPop, popBeatMs } from './pop.js'
-import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from './stage-cast.js'
+import { StageCast, releasedCharacter, defaultCharacter, phoneProfile } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
@@ -128,7 +128,7 @@ const preview = [
 const neutral = preview.map(([x, y]) => ({ x: x / 3, y: y / 3 }))
 
 function defaults(index) {
-  const character = soloCharacter(index)
+  const character = defaultCharacter(index)
   return {
     index,
     parts: null,

@@ -1,6 +1,6 @@
 const defaults = {
-  Solo: ['Street Star', 'Folk Dancer'],
   Music: ['Guitarist', 'Folk Dancer'],
+  Solo: ['Street Star', 'Folk Dancer'],
   Duo: ['Kathputli', 'Folk Dancer'],
 }
 
@@ -21,8 +21,8 @@ export function releasedCharacter(character) {
 }
 
 /** @param {number} index */
-export function soloCharacter(index) {
-  return defaults.Solo[index]
+export function defaultCharacter(index) {
+  return defaults.Music[index]
 }
 
 /**
@@ -32,7 +32,7 @@ export function soloCharacter(index) {
  */
 export class StageCast {
   /** @type {keyof typeof defaults} */
-  #mode = 'Solo'
+  #mode = 'Music'
   #editing = 0
   #phone = false
   /** @type {Map<string, string[]>} */
@@ -45,7 +45,7 @@ export class StageCast {
     this.players = players
     this.#cast = [players[0]]
     this.#phone = phone
-    if (phone) this.reset()
+    this.reset()
   }
 
   get mode() {
@@ -117,7 +117,7 @@ export class StageCast {
   reset() {
     const castChanged = this.duo
     this.#memory.clear()
-    this.#mode = this.#phone ? 'Music' : 'Solo'
+    this.#mode = 'Music'
     this.#editing = 0
     this.#cast = [this.players[0]]
     this.players.forEach((p, i) => {
