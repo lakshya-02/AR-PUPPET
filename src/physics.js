@@ -154,8 +154,9 @@ export class Springs {
   // A separate bounded vertical mode extends the virtual strings with gravity-like
   // fall/settling and retracts when the hand returns upright. Each actor owns its
   // own state and uses the same fixed 120Hz timestep as the limb springs.
-  hangDepth(angle, now, tracked = true, styleAmount = 0) {
-    const target = Math.max(hangAmount(angle), styleAmount)
+  hangDepth(angle, now, tracked = true) {
+    // Forward tilt tunes Auto motion; only screen roll changes placement.
+    const target = hangAmount(angle)
     if (this.hangingDepth === null) this.hangingDepth = target
     if (!tracked) {
       this.hangingTime = null

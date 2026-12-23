@@ -101,11 +101,15 @@ try {
   assert.match((await studioResponse).headers()['permissions-policy'], /microphone=\(self\)/)
   await page.waitForLoadState('networkidle')
   assert.equal(await page.title(), 'Puppet Studio')
-  assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo', 'Circus'])
+  assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo'])
   assert.equal(await $('.dot:visible').count(), 5)
   assert.equal(await $('#character').inputValue(), 'Street Star')
+  assert.equal(await $('#cast-label').innerText(), 'Street Star')
+  assert.ok(await $('#character').isHidden())
+  assert.ok(await $('#character').isDisabled())
+  assert.ok(await $('#import').isHidden())
   assert.equal(await $('#more-tools').evaluate((details) => details.open), false)
-  for (const id of ['#animation', '#sound', '#actions', '#advanced'])
+  for (const id of ['#animation', '#sound', '#actions', '#advanced', '#reset', '#specialty', '#play'])
     assert.ok(await $(id).isHidden(), `${id} must start collapsed`)
   assert.ok(await $('#camera').isVisible())
   assert.ok(await $('#record-video').isVisible())
@@ -116,27 +120,21 @@ try {
   await $('#players button:last-child').click()
   assert.equal(await $('#character').inputValue(), 'Folk Dancer')
   await $('#players button:first-child').click()
-  await $('#character').selectOption('Jester')
-  await mode('Circus')
-  assert.equal(await $('#character').inputValue(), 'Jester')
-  assert.equal(await $('.dot:visible').count(), 5)
-  assert.ok(await $('#players').isHidden())
-  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
-  await $('#specialty').click()
-  assert.equal(await $('#specialty').innerText(), 'Stop demo')
-  await $('#specialty').click()
-  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
-  await $('#character').selectOption('Robot')
+  assert.equal(await $('#cast-label').innerText(), 'Kathputli + Folk Dancer')
+  assert.ok(await $('#character').isDisabled())
   await mode('Music')
   assert.equal(await $('#character').inputValue(), 'Guitarist')
+  assert.equal(await $('#cast-label').innerText(), 'Guitarist')
+  assert.ok(await $('#character').isHidden())
   assert.ok(await $('#character').isDisabled())
   assert.equal(await $('.dot:visible').count(), 5)
   assert.ok(await $('#players').isHidden())
   assert.equal(await $('#partnerRow').count(), 0)
   await mode('Duo')
-  assert.equal(await $('#character').inputValue(), 'Jester')
-  await mode('Circus')
-  assert.equal(await $('#character').inputValue(), 'Robot')
+  assert.equal(await $('#character').inputValue(), 'Kathputli')
+  assert.equal(await $('#cast-label').innerText(), 'Kathputli + Folk Dancer')
+  await $('#players button:last-child').click()
+  assert.equal(await $('#character').inputValue(), 'Folk Dancer')
   await mode('Solo')
   assert.equal(await $('#character').inputValue(), 'Street Star')
   await $('#reset').click()
@@ -158,6 +156,7 @@ try {
   await mode('Duo')
   assert.equal(await page.evaluate(() => window.fakeSpeech.aborted), true)
   await mode('Solo')
+  if (!(await $('#actions').evaluate((detail) => detail.open))) await $('#actions summary').click()
   await $('#voice-cue').click()
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true })
@@ -205,28 +204,14 @@ try {
   assert.equal(await $('.dot:visible').count(), 0)
   await $('#reset').click()
   assert.ok(await $('#specialty').isHidden())
-  await $('#character').selectOption('Jester')
-  assert.equal(await $('#specialty').innerText(), 'Juggle demo')
-  await $('#specialty').click()
-  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'true')
-  const firstJuggleFrame = await $('canvas').screenshot()
-  await page.waitForTimeout(250)
-  assert.notDeepEqual(await $('canvas').screenshot(), firstJuggleFrame)
-  await $('#specialty').click()
-  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await $('#specialty').click()
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  await $('#character').selectOption('Robot')
-  assert.equal(await $('#specialty').innerText(), 'Robot dance')
-  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
-  await $('#specialty').click()
-  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'true')
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await mode('Duo')
-  assert.equal(await $('#specialty').getAttribute('aria-pressed'), 'false')
-  await $('#reset').click()
+  // Excluded characters and imported models must not be reachable through the released Studio.
+  assert.ok(await $('#character').isDisabled())
+  assert.ok(await $('#import').isHidden())
   assert.ok(await $('#specialty').isHidden())
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 1366, height: 768 })
+  assert.equal(await $('#character').inputValue(), 'Street Star')
   await $('#clean-preview').click()
   assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
   assert.ok(await $('#threads').isHidden())
@@ -313,7 +298,7 @@ try {
   await $('#sync').click()
   assert.equal(await $('#assist').inputValue(), 'Dance')
   await $('#sync').click()
-  await mode('Circus')
+  assert.equal(await $('#cast-label').innerText(), 'Kathputli + Folk Dancer')
   assert.ok(await $('#drapes').isVisible())
   await mode('Music')
   assert.equal(await $('#character').inputValue(), 'Guitarist')
@@ -323,7 +308,13 @@ try {
   await $('#download-sequence').click()
   const guitarPath = await (await guitarSequencePromise).path()
   await $('#load-sequence').setInputFiles(sequencePath)
-  await page.getByText(/Music only supports Guitarist sequences/).waitFor()
+  await page.getByText(/This mode uses Guitarist/).waitFor()
+  await $('#load-sequence').setInputFiles({
+    name: 'unreleased.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...JSON.parse(sequenceFile), character: 'Robot' })),
+  })
+  await page.getByText(/character not released in this version/).waitFor()
   assert.equal(await $('#character').inputValue(), 'Guitarist')
   assert.equal(await $('#keyframes li').count(), 1)
   await $('#clear-animation').click()
@@ -353,8 +344,8 @@ try {
   await drag('mouseMoved', 160, 80)
   await drag('mouseReleased', 160, 90)
   await input.detach()
-  assert.equal(await page.evaluate(() => window.sounded), 11)
-  assert.equal(await $('#chord').inputValue(), 'G')
+  assert.equal(await page.evaluate(() => window.sounded), 6)
+  assert.equal(await $('#chord').inputValue(), 'C')
   await mode('Solo')
   await page.evaluate(() => {
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
@@ -453,8 +444,9 @@ try {
   assert.equal(await $('#download-recording').getAttribute('href'), savedTake)
   assert.ok(await $('#download-recording').isVisible())
   assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'false')
-  // Clean Circus keeps scenery; leaving the tab finalizes the recording instead of leaving it active.
-  await mode('Circus')
+  // Clean Duo keeps scenery; leaving the tab finalizes the recording instead of leaving it active.
+  await mode('Duo')
+  if (!(await $('#actions').evaluate((detail) => detail.open))) await $('#actions summary').click()
   await $('#record-video').click()
   assert.ok(await $('#voice-cue').isDisabled())
   assert.match(await $('#voice-status').innerText(), /Stop recording/)
@@ -486,11 +478,11 @@ try {
   )
   assert.ok(
     theatre.curtain[0] > theatre.curtain[1] + 20,
-    'Circus recording should include red side curtains',
+    'Duo recording should include red side curtains',
   )
   assert.ok(
     theatre.floor[0] > theatre.floor[2] + 55,
-    'Circus recording should include the warm wooden stage',
+    'Duo recording should include the warm wooden stage',
   )
   await mode('Solo')
   await page.context().grantPermissions([])
@@ -634,6 +626,18 @@ try {
   await gesturePage.addInitScript(() => {
     window.gestureSamples = 0
     window.gestureKind = 'open'
+    window.gestureNotes = 0
+    const createSource = AudioContext.prototype.createBufferSource
+    AudioContext.prototype.createBufferSource = function () {
+      window.gestureAudio = this
+      const source = createSource.call(this)
+      const start = source.start
+      source.start = function (...args) {
+        if (source.buffer?.getChannelData(0).some((v) => Math.abs(v) > 0.1)) window.gestureNotes++
+        return start.apply(this, args)
+      }
+      return source
+    }
     function landmarks(kind) {
       const points = Array.from({ length: 21 }, () => [0, 0])
       for (let i = 0; i < 4; i++) {
@@ -668,6 +672,8 @@ try {
       if (kind === 'thumb') output[4].x += 0.12
       if (kind === 'pinky' || kind === 'wave') output[20].y += 0.16
       if (kind === 'wave') output[16].y += 0.16
+      if (kind === 'guitarSide') output[12].x += 0.18
+      if (kind === 'guitarThumb') output[4].y -= 0.16
       return output
     }
     window.Worker = class {
@@ -684,7 +690,28 @@ try {
             data: {
               numHands,
               hands:
-                kind === 'lost' ? [] : [{ landmarks: landmarks(kind), label: 'Right', score: 0.99 }],
+                kind === 'lost'
+                  ? []
+                  : kind === 'duoOpen'
+                    ? [
+                        {
+                          landmarks: landmarks('open').map((p) => ({
+                            ...p,
+                            x: 0.28 + (p.x - 0.5) * 0.7,
+                          })),
+                          label: 'Left',
+                          score: 0.99,
+                        },
+                        {
+                          landmarks: landmarks('open').map((p) => ({
+                            ...p,
+                            x: 0.72 - (p.x - 0.5) * 0.7,
+                          })),
+                          label: 'Right',
+                          score: 0.99,
+                        },
+                      ]
+                    : [{ landmarks: landmarks(kind), label: 'Right', score: 0.99 }],
             },
           })
         }, 0)
@@ -718,46 +745,13 @@ try {
   await gesturePage.getByText('Auto: Loose Ragdoll', { exact: true }).waitFor()
   await feed('open', 45)
   await gesturePage.getByText('Auto: Classic Wooden Marionette', { exact: true }).waitFor()
-  await chooseMode('Circus')
-  await feed('open', 14)
-  await gesturePage.getByText(/Tracking hand|Raise hand for room/).waitFor()
-  assert.equal(await g('#specialty').innerText(), 'Finger-controlled juggling')
-  assert.equal(await g('#jester-status').innerText(), 'Ready for a finger toss.')
-  await feed('thumb', 8)
-  await g('#jester-status').getByText('Left hand tossed.').waitFor()
-  await feed('thumb', 34)
-  await g('#jester-status')
-    .getByText(/Caught/)
-    .waitFor()
-  await feed('thumb', 8)
-  assert.match(await g('#jester-status').innerText(), /Caught/, 'held thumb does not repeat')
-  await feed('open', 14)
-  await feed('pinky', 8)
-  await g('#jester-status').getByText('Right hand tossed.').waitFor()
-  await feed('open', 34)
-  await g('#jester-status')
-    .getByText(/Caught/)
-    .waitFor()
-  // Story Wave is mutually exclusive with the pinky toss when enabled.
-  await g('#recognize').check()
-  await feed('wave', 12)
-  assert.match(await g('#jester-status').innerText(), /Caught/)
-  await feed('open', 12)
-  await g('#recognize').uncheck()
   await feed('lost', 25)
-  await feed('pinky', 14)
-  assert.equal(await g('#jester-status').innerText(), 'Ready for a finger toss.')
   await feed('open', 14)
+  await gesturePage.getByText('Tracking hand', { exact: true }).waitFor()
   await gesturePage.setViewportSize({ width: 390, height: 844 })
-  await feed('open', 8)
   assert.ok(await gesturePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  await gesturePage.setViewportSize({ width: 1366, height: 768 })
-  await chooseMode('Solo')
-  await g('#character').selectOption('Jester')
-  await feed('thumb', 10)
-  assert.ok(await g('#jester-status').isHidden())
-  await gesturePage.setViewportSize({ width: 390, height: 844 })
-  await g('#character').selectOption('Street Star')
+  assert.equal(await g('#character').inputValue(), 'Street Star')
+  assert.ok(await g('#specialty').isHidden())
   await feed('portraitLow', 45)
   await gesturePage.getByText('Tracking hand', { exact: true }).waitFor()
   const headGeometry = () =>
@@ -784,10 +778,92 @@ try {
     `horizontal hand remains freely suspended: ${JSON.stringify(horizontal)}`,
   )
   await g('#camera').click()
-  await g('#character').selectOption('Jester')
-  await g('#specialty').click()
-  assert.equal(await g('#specialty').innerText(), 'Stop demo')
-  await g('#specialty').click()
+  // Play by selecting/performing only. Advanced manual sound buttons stay hidden.
+  await chooseMode('Music')
+  if (await g('#more-tools').evaluate((details) => details.open))
+    await g('#more-tools > summary').click()
+  assert.ok(await g('#play').isHidden())
+  const beforeDrag = await gesturePage.evaluate(() => window.gestureNotes)
+  const marker = await g('.dot').nth(1).boundingBox()
+  const gestureCdp = await gesturePage.context().newCDPSession(gesturePage)
+  const stamp = await gesturePage.evaluate(() => Date.now() / 1000)
+  for (const [type, dx, ms] of [
+    ['mousePressed', 0, 0],
+    ['mouseMoved', 100, 80],
+    ['mouseReleased', 100, 90],
+  ]) {
+    await gestureCdp.send('Input.dispatchMouseEvent', {
+      type,
+      x: marker.x + marker.width / 2 + dx,
+      y: marker.y + marker.height / 2,
+      button: 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: 1,
+      timestamp: stamp + ms / 1000,
+    })
+  }
+  await gestureCdp.detach()
+  await gesturePage.waitForFunction(
+    (previous) => window.gestureNotes > previous && window.gestureAudio.state === 'running',
+    beforeDrag,
+  )
+  await chooseMode('Solo')
+  await g('#camera').click()
+  await feed('open', 14)
+  await chooseMode('Music')
+  await feed('open', 14)
+  const beforeLive = await gesturePage.evaluate(() => window.gestureNotes)
+  await feed('guitarSide', 12)
+  await gesturePage.waitForFunction(
+    (previous) => window.gestureNotes > previous && window.gestureAudio.state === 'running',
+    beforeLive,
+  )
+  const afterSide = await gesturePage.evaluate(() => window.gestureNotes)
+  await feed('guitarSide', 20)
+  assert.equal(await gesturePage.evaluate(() => window.gestureNotes), afterSide)
+  await feed('guitarThumb', 12)
+  await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, afterSide)
+  assert.ok(await g('#play').isHidden())
+  await g('#camera').click()
+  await chooseMode('Duo')
+  assert.equal(await g('#cast-label').innerText(), 'Kathputli + Folk Dancer')
+  const beforeDuo = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForTimeout(700)
+  assert.equal(
+    await gesturePage.evaluate(() => window.gestureNotes),
+    beforeDuo,
+    'camera-off Duo remains silent',
+  )
+  await gesturePage.evaluate(() => {
+    window.gestureKind = 'duoOpen'
+  })
+  await g('#camera').click()
+  await feed('duoOpen', 20)
+  await gesturePage.waitForFunction(
+    () => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2,
+  )
+  await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, beforeDuo)
+  const firstDuo = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForFunction((previous) => window.gestureNotes >= previous + 3, firstDuo)
+  // Repeated tracked frames keep one shared tune; muting stops its scheduled notes.
+  if (!(await g('#more-tools').evaluate((d) => d.open))) await g('#more-tools > summary').click()
+  if (!(await g('#sound').evaluate((d) => d.open))) await g('#sound summary').click()
+  await g('#mute').check()
+  await feed('duoOpen', 8)
+  const muted = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForTimeout(700)
+  assert.equal(await gesturePage.evaluate(() => window.gestureNotes), muted)
+  await g('#mute').uncheck()
+  await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, muted)
+  await feed('lost', 14)
+  const afterLoss = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForTimeout(700)
+  assert.equal(
+    await gesturePage.evaluate(() => window.gestureNotes),
+    afterLoss,
+    'tracking loss stops backing',
+  )
+  await g('#camera').click()
   assert.deepEqual(gestureErrors, [])
   await gestureContext.close()
   console.log('Browser checks passed')

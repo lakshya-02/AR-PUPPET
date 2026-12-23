@@ -44,7 +44,15 @@ async function check(type) {
     }
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
-    assert.deepEqual(await $('.demo-points h3').allTextContents(), ['Solo', 'Music', 'Duo', 'Circus'])
+    assert.deepEqual(await $('.demo-points h3').allTextContents(), [
+      'Solo',
+      'Music',
+      'Duo',
+      'Robot Upcoming',
+    ])
+    assert.equal(await $('.mode-upcoming').innerText(), 'Upcoming')
+    assert.match(await $('.demo-points li').last().innerText(), /Planned:/)
+    await p.getByRole('heading', { name: 'Four ways to play', exact: true }).waitFor()
     assert.match(await $('.demo-intro').innerText(), /AI-generated concept preview/)
     assert.match(await $('.demo-workflow').innerText(), /without a camera.*locally/)
     const lightPalette = await p.evaluate(() => ({
@@ -175,6 +183,11 @@ async function check(type) {
     await p.getByText('Kathputli', { exact: true }).waitFor()
     await p.getByLabel('Previous character').click()
     await p.getByText('Street Star', { exact: true }).waitFor()
+    await p.getByLabel('Previous character').click()
+    await p.getByText('Guitarist', { exact: true }).waitFor()
+    assert.equal(await $('#counter').innerText(), '04 / 04')
+    await p.getByLabel('Next character').click()
+    await p.getByText('Street Star', { exact: true }).waitFor()
     await $('#privacy summary').click()
     assert.equal(await $('#privacy').getAttribute('open'), '')
     await $('#privacy summary').click()
@@ -260,7 +273,14 @@ async function check(type) {
       assert.ok(hint.x >= tools.x && hint.x + hint.width <= tools.x + tools.width)
       const emptyStatus = await $('#recording-status').boundingBox()
       assert.ok(emptyStatus.width <= 1 && emptyStatus.height <= 1, 'empty live region consumes no space')
-      assert.ok(await $('#character').isVisible())
+      assert.ok(await $('#cast-label').isVisible())
+      assert.ok(await $('#character').isHidden())
+      assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo'])
+      assert.ok(await $('#reset').isHidden())
+      assert.ok(await $('#play').isHidden())
+      assert.ok(await $('#specialty').isHidden())
+      assert.ok(await $('#players').isHidden())
+      assert.ok(await $('#intro').isHidden())
       assert.ok(await $('#motion-style-status').isVisible())
       assert.ok(await $('#assist').isHidden())
       assert.ok(await $('#preset').isHidden())
@@ -279,6 +299,9 @@ async function check(type) {
     await inspect('solo-light')
     await studioControlLayout()
     await $('#more-tools > summary').click()
+    assert.ok(await $('#reset').isVisible())
+    assert.ok(await $('#intro a').isVisible())
+    assert.equal(await $('#intro a').getAttribute('href'), '/#privacy')
     assert.ok(await $('#animation summary').isVisible())
     await $('#advanced summary').click()
     assert.ok(await $('#assist').isVisible())
@@ -341,24 +364,28 @@ async function check(type) {
     const x = await dot.evaluate((b) => b.style.left)
     await dot.press('ArrowRight')
     await p.waitForFunction((x) => document.querySelector('.dot').style.left !== x, x)
-    for (const name of ['Kathputli', 'Folk Dancer', 'Robot', 'Jester', 'Street Star'])
-      await $('#character').selectOption(name)
     for (const quality of ['Performance', 'High Quality', 'Auto'])
       await $('#quality').selectOption(quality)
     await p.evaluate(() => {
-      for (let i = 0; i < 16; i++) document.querySelectorAll('#modes button')[i % 4].click()
+      for (let i = 0; i < 15; i++) document.querySelectorAll('#modes button')[i % 3].click()
     })
     await $('#advanced summary').click()
     await $('#reset').click()
-    for (const name of ['Duo', 'Circus', 'Music']) {
-      if (name === 'Circus') await $('#theme').click()
+    for (const name of ['Duo', 'Music', 'Solo']) {
+      if (name === 'Duo') await $('#theme').click()
       await $('#modes').getByText(name, { exact: true }).click()
-      assert.equal(await $('#character').isDisabled(), name === 'Music')
-      assert.equal(await $('#theatre').isVisible(), name === 'Circus')
-      assert.equal(await $('#stage.theatre').count(), name === 'Circus' ? 1 : 0)
+      assert.ok(await $('#character').isHidden())
+      assert.ok(await $('#character').isDisabled())
+      assert.equal(
+        await $('#cast-label').innerText(),
+        { Duo: 'Kathputli + Folk Dancer', Music: 'Guitarist', Solo: 'Street Star' }[name],
+      )
+      assert.equal(await $('#theatre').isVisible(), name === 'Duo')
+      assert.equal(await $('#stage.theatre').count(), name === 'Duo' ? 1 : 0)
       assert.equal(await $('#guitar').isVisible(), name === 'Music')
       assert.ok(await $('#chord').isHidden())
       await $('#advanced summary').click()
+      assert.ok(await $('#import').isHidden())
       assert.equal(await $('#guitar-tuning').isVisible(), name === 'Music')
       if (name === 'Music') {
         assert.ok(await $('#chord').isVisible())
@@ -375,7 +402,7 @@ async function check(type) {
           CSS.supports('backdrop-filter', 'blur(10px)') &&
           !matchMedia('(prefers-reduced-transparency: reduce)').matches,
       )
-      if (name === 'Circus') {
+      if (name === 'Duo') {
         if (supportsGlass) assert.match(await glass(), /blur\(12px\)/)
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
@@ -383,9 +410,9 @@ async function check(type) {
         assert.ok((await $('#drapes').isVisible()) && (await $('#boards').isVisible()))
         await $('#clean-preview').click()
         await $('#theme').click()
-        await inspect('circus-light')
+        await inspect('duo-light')
         await p.setViewportSize({ width: 390, height: 844 })
-        await inspect('circus-mobile')
+        await inspect('duo-mobile')
         if (supportsGlass) assert.match(await glass(), /blur\(8px\)/)
         await p.setViewportSize({ width: 1366, height: 768 })
         await $('#theme').click()
@@ -396,13 +423,7 @@ async function check(type) {
       await $('#camera').click()
       await p.getByText(/permission denied/).waitFor()
       await inspect('permission', false)
-      await $('#model').setInputFiles({
-        name: 'bad.glb',
-        mimeType: 'model/gltf-binary',
-        buffer: Buffer.from('invalid'),
-      })
-      await p.getByText(/Choose a self-contained/).waitFor()
-      await inspect('import-error', false)
+      assert.ok(await $('#import').isHidden())
       await p.evaluate(() => {
         window.loss = document
           .querySelector('canvas')

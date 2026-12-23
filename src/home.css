@@ -130,7 +130,8 @@ p {
   gap: 28px;
   padding: 0 26px;
   font-size: 18px;
-  letter-spacing: -0.025em;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 .primary svg {
   width: 24px;
@@ -304,6 +305,13 @@ main section:not(.poster) {
   margin-bottom: 5px;
   font-size: 17px;
   letter-spacing: -0.025em;
+}
+.mode-upcoming {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0;
 }
 .demo-points p {
   max-width: 48ch;

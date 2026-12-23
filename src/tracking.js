@@ -84,21 +84,19 @@ export function hangAmount(angle) {
   return tilt * tilt * (3 - 2 * tilt)
 }
 
-// The hand is the control bar, not the body anchor. Keep its projected fingertips
-// untouched and suspend an upright marionette beneath the lowest part of the hand.
+// The hand is the control bar. Upright control keeps the doll near the
+// palm (wrist/palm overlap is intentional), while horizontal freefall
+// clears the whole hand. Projected fingertip anchors never move.
 export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
   const compact = compactPortrait(width, height)
   const hanging = clamp(depth, 0, 1)
   const tips = hand.markers.map((tip) => tip.y)
-  const wrist = hand.palm?.[0]
-  const lowerPalm =
+  const upperPalm =
     hand.palm?.length >= 5
-      ? mix(wrist.y, hand.palm.slice(1).reduce((sum, pt) => sum + pt.y, 0) / 4, 0.38)
-      : hand.y - hand.scale * 0.12 * Math.max(0, Math.cos(hand.angle))
-  // Upright, the palm is the puppet handle: stay near its lower portion
-  // while keeping all five fingertips above the head. At horizontal tilt,
-  // transition to the entire hand's lower envelope, allowing a free hang.
-  const controlSupport = Math.min(lowerPalm, ...tips)
+      ? mix(hand.y, hand.palm.slice(1).reduce((sum, pt) => sum + pt.y, 0) / 4, 0.55)
+      : hand.y + hand.scale * 0.15 * Math.max(0, Math.cos(hand.angle))
+  // A distant or curled thumb must not determine the vertical placement
+  // of the whole actor. The strings retain their exact fingertip anchors.
   const freeSupport =
     Math.min(
       ...(hand.palm || [{ y: hand.y - hand.scale * 0.58 * Math.max(0, Math.cos(hand.angle)) }]).map(
@@ -106,24 +104,30 @@ export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
       ),
       ...tips,
     ) - (compact ? clamp(hand.scale * 0.065, 5, 14) : clamp(hand.scale * 0.075, 5, 18))
-  const support = mix(controlSupport, freeSupport, hanging)
   const controlGap = compact ? clamp(hand.scale * 0.035, 6, 10) : clamp(hand.scale * 0.045, 8, 13)
   const freeGap = compact ? clamp(hand.scale * 0.045, 7, 12) : clamp(hand.scale * 0.065, 10, 18)
-  const gap = mix(controlGap, freeGap, hanging)
   const headClearance = 3.9
   const footClearance = 3.6
   const margin = clamp(height * 0.025, 8, 16)
   const fullHeight = headClearance + footClearance
   const normalSize = Math.min(hand.scale / 4.25, width / 6.5, (height - 2 * margin) / fullHeight)
-  // Prefer visible gravity clearance over a forced minimum character size.
-  // Near the bottom the spare room first constrains the drop, then the character
-  // shrinks and fades, rather than jumping upward onto the user's hand.
-  const compactTop = support - gap
-  const desiredDrop =
-    (compact ? clamp(hand.scale * 0.14, 7, 24) : clamp(hand.scale * 0.24, 12, 45)) * clamp(depth, 0, 1)
-  const extraRoom = Math.max(0, compactTop - margin - fullHeight * Math.min(normalSize, 10))
-  const headTop = Math.min(height - margin, compactTop - Math.min(desiredDrop, extraRoom))
-  const scale = clamp((headTop - margin) / fullHeight, 0.1, normalSize)
+  // Controlled placement should remain playable even when the wrist is
+  // clipped at the bottom. Keep a useful body size, never larger than the
+  // available rig scale; the player may intentionally overlap the palm.
+  const controlledSize = Math.min(normalSize, (height * 0.64) / fullHeight)
+  const controlledMinimum = Math.min(controlledSize * fullHeight, height * (compact ? 0.3 : 0.22))
+  const controlTop = Math.min(
+    height - margin,
+    Math.max(upperPalm - controlGap, margin + controlledMinimum),
+  )
+  // Freefall keeps the previous strict hand-envelope clearance. Near the
+  // bottom it first constrains the drop, then shrinks/fades if there is no room.
+  const freeTop = freeSupport - freeGap
+  const desiredDrop = compact ? clamp(hand.scale * 0.14, 7, 24) : clamp(hand.scale * 0.24, 12, 45)
+  const extraRoom = Math.max(0, freeTop - margin - fullHeight * Math.min(normalSize, 10))
+  const hangingTop = Math.min(height - margin, freeTop - Math.min(desiredDrop, extraRoom))
+  const headTop = mix(controlTop, hangingTop, hanging)
+  const scale = clamp((headTop - margin) / fullHeight, 0.1, mix(controlledSize, normalSize, hanging))
   const fit = compact ? clamp((scale - 1.5) / 4.5, 0, 1) : clamp((scale - 2) / 8, 0, 1)
   const horizontalClearance = Math.min(width / 2, 2.8 * scale + 8)
   return {

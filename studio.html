@@ -19,7 +19,7 @@
       <h1><a class="brand" href="/">Puppet Studio</a></h1>
       <nav id="modes" aria-label="Performance mode">
         <button aria-pressed="true">Solo</button><button aria-pressed="false">Music</button
-        ><button aria-pressed="false">Duo</button><button aria-pressed="false">Circus</button>
+        ><button aria-pressed="false">Duo</button>
       </nav>
       <select id="camera-source" aria-label="Camera source" hidden></select>
       <button id="theme" aria-label="Dark theme" title="Toggle light and dark">
@@ -87,39 +87,42 @@
       <aside aria-label="Performance controls">
         <button id="panel" aria-expanded="true" aria-controls="controls">Controls</button>
         <div id="controls">
-          <div class="heading">
-            <h2>Performance</h2>
-            <button id="reset" aria-label="Reset controls" title="Reset controls">
-              <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
-            </button>
+          <div class="heading"><h2>Performance</h2></div>
+          <div class="character-row">
+            <span>Cast</span><strong id="cast-label" aria-live="polite">Street Star</strong>
+            <select id="character" aria-label="Character" hidden disabled></select>
           </div>
-          <p id="intro">
-            Video stays on this device.
-            <a href="/#privacy">Privacy</a>
-          </p>
-          <div id="players" hidden><button>A · Left hand</button><button>B · Right hand</button></div>
-          <label class="field">Character<select id="character"></select></label>
           <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>
-          <button id="specialty" aria-pressed="false" hidden>Character act</button>
-          <small id="jester-guide" hidden
-            >With the default mapping, move your thumb or pinky to toss from its puppet hand, then return
-            to your calibrated open-hand pose. Other fingers control the puppet; the receiving hand
-            catches the ball. Turn off optional Story gesture recognition for uninterrupted
-            juggling.</small
-          >
           <small id="jester-status" role="status" aria-live="polite" hidden
             >Ready for a finger toss.</small
           >
-          <section id="guitar" hidden>
-            <div id="play">
-              <button>Strum</button><button>Low</button><button>Mid</button><button>High</button>
-            </div>
-            <small
-              >Move your index to strum; middle, ring or pinky play notes. Or use the buttons.</small
-            >
-          </section>
           <details id="more-tools">
-            <summary>More tools</summary>
+            <summary>Advanced settings</summary>
+            <div class="advanced-character-tools">
+              <div id="players" hidden>
+                <button>A · Left hand</button><button>B · Right hand</button>
+              </div>
+              <button id="reset" aria-label="Reset controls" title="Reset controls">
+                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9H7m4-3L7 3l4 4" /></svg>
+              </button>
+            </div>
+            <button id="specialty" aria-pressed="false" hidden>Character act</button>
+            <small id="jester-guide" hidden
+              >With the default mapping, move your thumb or pinky to toss from its puppet hand, then
+              return to your calibrated open-hand pose. Other fingers control the puppet; the receiving
+              hand catches the ball. Turn off optional Story gesture recognition for uninterrupted
+              juggling.</small
+            >
+            <section id="guitar" hidden>
+              <div id="play">
+                <button>Strum</button><button>Low</button><button>Mid</button><button>High</button>
+              </div>
+              <small
+                >Move any finger in any direction to play a tune. Keep moving to play the next
+                note.</small
+              >
+            </section>
+            <p id="intro">Video stays on this device. <a href="/#privacy">Privacy</a></p>
             <details id="animation">
               <summary>Pose animation</summary>
               <p class="animation-help">
@@ -193,12 +196,12 @@
                 >Recognize gestures<input id="recognize" type="checkbox" role="switch"
               /></label>
               <small
-                >Fold the pinky to jump (except Circus Jester), ring and pinky to wave, index and middle
-                to nod, or four fingers to bow.</small
+                >Fold the pinky to jump, ring and pinky to wave, index and middle to nod, or four fingers
+                to bow.</small
               >
             </details>
             <details id="theatre">
-              <summary>Circus stage</summary>
+              <summary>Duo stage</summary>
               <label class="toggle">Curtains<input type="checkbox" id="curtains" role="switch" /></label>
               <label class="toggle"
                 >Miniature stage<input type="checkbox" id="floor" role="switch"
@@ -209,7 +212,7 @@
             </details>
 
             <details id="advanced">
-              <summary>Advanced settings</summary>
+              <summary>Motion &amp; tracking</summary>
               <label class="field"
                 >Movement<select id="assist">
                   <option>Manual</option>
@@ -283,8 +286,8 @@
                     value="125" /><output for="strumGain"></output
                 ></label>
                 <small
-                  >Pinch thumb and index to change chords. Adjust sensitivity for smaller
-                  gestures.</small
+                  >Turn Assisted chords off for manual strums and picks. Pinch thumb and index to change
+                  chords.</small
                 >
               </section>
               <section id="mapping"><h3>Finger mapping</h3></section>
@@ -295,7 +298,7 @@
                   farther tilt = Loose Ragdoll. Character acts keep their own controls.</small
                 >
               </section>
-              <section id="import">
+              <section id="import" hidden>
                 <h3>Import character</h3>
                 <small
                   >Self-contained GLB or glTF up to 12 MiB. Use 14 named rigid parts with local PNG or
@@ -324,8 +327,8 @@
         <li><strong>Create.</strong> Capture poses, play sequences and record locally.</li>
       </ol>
       <p>
-        <strong>Music:</strong> Move index to strum. <strong>Circus:</strong> Thumb/pinky toss; return to
-        neutral.
+        <strong>Music:</strong> Move any finger to play a tune. <strong>Duo:</strong> Control both
+        performers with your hands.
       </p>
       <p>
         Story gestures: buttons or optional offline English voice (supported browsers only; not Music,

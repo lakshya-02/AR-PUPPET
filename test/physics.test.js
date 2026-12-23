@@ -287,3 +287,16 @@ test('each character has its own automatic default, while specialty control is i
   for (const name of ['Guitarist', 'Jester', 'Robot'])
     assert.deepEqual(characterMotionSettings(name, 0), characterMotionSettings(name, 1))
 })
+
+test('forward pitch may loosen Auto motion but upright screen roll stays in compact placement', () => {
+  const sim = new Springs()
+  const neutral = { angle: 0, pitch: 0 }
+  for (let i = 0; i < 120; i++) {
+    const t = (i * 1000) / 60
+    sim.autoMotion.update({ angle: 0, pitch: Math.PI / 3 }, neutral, t, true)
+    assert.equal(sim.hangDepth(0, t, true), 0)
+  }
+  assert.equal(sim.autoMotion.label, 'Loose Ragdoll')
+  for (let i = 120; i < 180; i++) sim.hangDepth(Math.PI / 2, (i * 1000) / 60, true)
+  assert.ok(sim.hangingDepth > 0.95)
+})

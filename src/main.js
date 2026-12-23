@@ -3,7 +3,7 @@ import './style.css'
 import { track } from './capture.js'
 import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
 import { Timeline } from './timeline.js'
-import { StageCast, soloCharacter } from './stage-cast.js'
+import { StageCast, releasedCharacter, soloCharacter } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
@@ -25,6 +25,7 @@ import {
 import {
   characters,
   createJesterInteraction,
+  autoDanceEligible,
   jesterHands,
   perform,
   recognize,
@@ -114,6 +115,7 @@ function defaults(index) {
     animation: new Timeline(character),
     savedAnimations: new Map(),
     assist: 'Manual',
+    autoDanceStarted: null,
     action: '',
     started: -Infinity,
     specialtyStarted: null,
@@ -155,6 +157,7 @@ function clearHands() {
     p.frame = null
     p.guitar.resetInput()
     p.guitar.lastHit = -Infinity
+    p.autoDanceStarted = null
     p.gesture = p.action = ''
     p.started = -Infinity
     p.specialtyStarted = p.specialtyTime = null
@@ -220,6 +223,10 @@ for (const player of players)
       ]
       if (!delta) return
       e.preventDefault()
+      if (player.character === 'Guitarist') {
+        soundOn()
+        sampleGuitar(e.timeStamp)
+      }
       const frame = previewFrame(player, stage.clientWidth, stage.clientHeight)
       moveTo(
         frame.x + player.target[i].x * frame.scale * 3 + delta[0] * 12,
@@ -257,13 +264,14 @@ function updateStroke(player, now) {
       : 0
   if (elapsed < 460) schedule()
 }
-function prepare(p, w, h, now) {
+function prepare(p, w, h, now, beatMs) {
   const { hand, mapping, sensitivity } = p
   p.now = now
   p.jesterLive = false
   let { dynamics } = p
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
+    p.autoDanceStarted = null
     p.wasAuthored = true
     p.specialtyStarted = p.specialtyTime = null
     resetJesterInteraction(p.jesterInteraction)
@@ -308,12 +316,9 @@ function prepare(p, w, h, now) {
       dynamics.autoMotion.update(hand.pose, hand.neutralOrientation, now, tracked)
       physical = characterMotionSettings(p.character, dynamics.autoMotion.amount)
     }
-    const depth = dynamics.hangDepth(
-      projected.angle,
-      now,
-      tracked,
-      useAuto ? dynamics.autoMotion.amount : 0,
-    )
+    // Placement follows absolute screen roll. Auto pitch still changes
+    // the motion tuning, but an upright palm stays in compact control.
+    const depth = dynamics.hangDepth(projected.angle, now, tracked)
     p.frame = hangFrame(projected, w, h, depth)
     if (!hand.tracking || hand.recovering) dynamics.resetSuspension()
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
@@ -338,7 +343,14 @@ function prepare(p, w, h, now) {
   if (!metrics.hidden) physicsMs += performance.now() - began
   const other = players[1 - p.index]
   p.toward = stageCast.duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
-  if (perform(p, now)) schedule()
+  if (
+    perform(p, now, {
+      duo: stageCast.duo,
+      tracked: liveTracked(p, now),
+      beatMs,
+    })
+  )
+    schedule()
   if (p.character === 'Jester') {
     if (session && stageCast.mode === 'Circus' && hand.neutral) {
       p.jesterLive = true
@@ -360,13 +372,24 @@ function prepare(p, w, h, now) {
   }
   if (dynamics.moving) schedule()
 }
+function liveTracked(player, now) {
+  const { hand } = player
+  return !!session && hand.tracking && !!hand.neutral && !hand.recovering && hand.opacity(now) > 0
+}
 function draw(now) {
   animation = 0
   if (!render || camera.disabled) return
   const w = stage.clientWidth,
     h = stage.clientHeight
   if (!w || !h) return
-  for (const p of stageCast.cast) prepare(p, w, h, now)
+  audio.autoBacking(
+    !document.hidden &&
+      !$('#mute').checked &&
+      stageCast.duo &&
+      stageCast.cast.every((p) => autoDanceEligible(p, { duo: true, tracked: liveTracked(p, now) })),
+  )
+  const beatMs = audio.backingBeatMs()
+  for (const p of stageCast.cast) prepare(p, w, h, now, beatMs)
   render(w, h, stageCast.cast, $('#warm').checked, quality.performance(now, $('#quality').value))
   recording?.capture(now)
   if (recording) schedule()
@@ -601,16 +624,13 @@ $('#load-sequence').onchange = async (event) => {
   try {
     if (file.size > 1024 * 1024) throw new Error('Sequence files must be smaller than 1 MiB.')
     const sequence = parseSequence(await file.text())
+    if (!releasedCharacter(sequence.character))
+      throw new Error('This sequence uses a character not released in this version.')
     if (!stageCast.allowsCharacter(sequence.character))
       throw new Error(
-        'Music only supports Guitarist sequences. Switch to another mode to load this sequence.',
+        `This mode uses ${stageCast.selected.character}. Switch to the matching character's mode or performer to load this sequence.`,
       )
     const player = selected()
-    if (sequence.character !== 'Imported' && !characters[sequence.character])
-      throw new Error('This sequence names a character that is not available in the studio.')
-    if (sequence.character === 'Imported' && !player.parts)
-      throw new Error('Import the character used by this sequence before loading it.')
-    setPlayerCharacter(player, sequence.character)
     const state = player.animation
     state.load(sequence)
     animationStatus('Sequence loaded. Select a pose or press Play.')
@@ -628,28 +648,29 @@ function setVolume() {
 }
 async function soundOn() {
   try {
-    if (!(await audio.enable())) return false
+    const enabling = audio.enable()
     setVolume()
+    if (!(await enabling)) return false
     return true
   } catch {
     stopAudio()
-    message('Audio unavailable. Allow sound in the browser and press Strum.')
+    message('Audio unavailable. Allow sound in the browser and tap Music, Duo or a finger marker.')
     return false
   }
 }
 function play(p, event) {
   if (!event) return
   if (p === selected()) $('#chord').value = p.guitar.chord
-  if (!audio.play(event) && !$('#mute').checked) message('Press Strum to enable sound.')
+  if (!audio.play(event) && !$('#mute').checked) message('Tap Music or a finger marker to enable sound.')
   schedule()
 }
-function readGuitar(p, local, neutral, now) {
+function readGuitar(p, local, neutral, now, orientation) {
   if (p.animation.active) {
     p.guitar.resetInput()
     return
   }
   const chord = p.guitar.chord
-  play(p, p.guitar.read(local, neutral, now))
+  play(p, p.guitar.read(local, neutral, now, orientation))
   if (p === selected() && chord !== p.guitar.chord) $('#chord').value = p.guitar.chord
 }
 $('#volume').oninput = setVolume
@@ -685,52 +706,11 @@ Array.from($('#play').children).forEach(
       }
     }),
 )
-for (const name in characters) $('#character').add(new Option(name, name))
-const imported = new Option('Imported', 'Imported')
-$('#character').add(imported)
-let importId = 0
-$('#model').onchange = async (e) => {
-  const file = e.target.files[0],
-    p = selected()
-  if (!file) return
-  e.target.value = ''
-  const id = ++importId
-  if (p.animation.sequence.keyframes.length) {
-    e.target.value = ''
-    animationStatus('Save or clear this sequence before changing its imported character.')
-    return
-  }
-  e.target.disabled = true
-  try {
-    const { loadPuppet } = await import('./import.js')
-    const parts = await loadPuppet(file)
-    if (id !== importId) return
-    p.parts = parts
-    setPlayerCharacter(p, 'Imported')
-    refresh()
-    message()
-  } catch {
-    if (id !== importId) return
-    message(
-      'Choose a self-contained GLB or glTF under 12 MB with the 14 rigid parts listed in the README.',
-    )
-    feedback = setTimeout(() => message(), 5000)
-  } finally {
-    e.target.disabled = false
-  }
-}
-$('#character').onchange = (e) => {
-  const p = selected()
-  importId++
-  setPlayerCharacter(p, e.target.value)
-  if (p.character === 'Guitarist') {
-    soundOn()
-    p.guitar.resetInput()
-    $('#sound').open = true
-  }
-  refresh()
-}
+for (const name in characters) if (releasedCharacter(name)) $('#character').add(new Option(name, name))
+const autoDanceOption = new Option('Auto dance', 'Auto dance')
+$('#assist').add(autoDanceOption)
 $('#assist').onchange = (e) => {
+  selected().autoDanceStarted = null
   selected().assist = e.target.value
   refresh()
 }
@@ -926,20 +906,20 @@ function refresh() {
     b.setAttribute('aria-pressed', b === $('#players').children[stageCast.editing])
   $('#players').hidden = !stageCast.duo
   stage.classList.toggle('duo', stageCast.duo)
-  stage.classList.toggle('theatre', stageCast.mode === 'Circus')
+  stage.classList.toggle('theatre', stageCast.duo)
   video.classList.toggle('mirrored', mirror.checked)
   $('#threads').style.display = strings.checked ? '' : 'none'
   $('#hint').style.visibility = $('#showMarkers').checked ? '' : 'hidden'
   $('#sync').hidden = !stageCast.duo
   $('#sync').textContent = players.every((p) => p.assist === 'Dance') ? 'Stop dance' : 'Dance together'
-  const lead = stageCast.mode === 'Music' && stageCast.editing === 0
-  $('#character').disabled = lead
-  $('#character').title = lead ? 'Music uses the acoustic Guitarist' : 'Select character'
-  $('#import').hidden = lead
+  $('#character').disabled = true
+  $('#character').title = 'Character is fixed for this mode'
+  $('#import').hidden = true
   $('#actions').hidden = stageCast.mode === 'Music'
-  $('#theatre').hidden = stageCast.mode !== 'Circus'
-  imported.hidden = imported.disabled = !active.parts
+  $('#theatre').hidden = !stageCast.duo
+  $('#cast-label').textContent = stageCast.cast.map((p) => p.character).join(' + ')
   $('#character').value = active.character
+  autoDanceOption.hidden = autoDanceOption.disabled = !stageCast.duo
   $('#assist').value = active.assist
   $('#recognize').checked = active.recognize
   $('#drapes').hidden = !$('#curtains').checked
@@ -969,24 +949,25 @@ function setMode(name) {
   voice?.stop()
   const { previous, changed, castChanged } = stageCast.switch(name)
   if (changed) {
+    audio.autoBacking(false)
     for (const p of players) {
       p.specialtyStarted = p.specialtyTime = null
       resetJesterInteraction(p.jesterInteraction)
     }
     if (name !== 'Music') $('#sound').open = false
-    if (previous === 'Music' && !stageCast.cast.some((p) => p.character === 'Guitarist')) stopAudio()
+    if (!stageCast.cast.some((p) => p.character === 'Guitarist') && !$('#backing').checked) stopAudio()
   }
-  importId++
-  if (changed && (previous === 'Circus' || name === 'Circus')) {
-    const theatre = name === 'Circus'
+  if (changed && (previous === 'Duo' || name === 'Duo')) {
+    const theatre = name === 'Duo'
     for (const id of ['warm', 'floor', 'curtains']) $('#' + id).checked = theatre
-    $('#actions').open = theatre
+    $('#actions').open = false
   }
-  if (name === 'Music' && changed) {
-    players[0].guitar.resetInput()
-    $('#sound').open = true
+  if (name === 'Music' && changed) players[0].guitar.resetInput()
+  if (
+    ((changed || name === 'Music') && stageCast.cast.some((p) => p.character === 'Guitarist')) ||
+    name === 'Duo'
+  )
     soundOn()
-  }
   if (!session) status.textContent = 'Camera off'
   if (castChanged) clearHands()
   for (const p of players) setPlayerCharacter(p, p.character)
@@ -1163,6 +1144,7 @@ cameraSource.onchange = () => {
 $('#panel').onclick = () =>
   $('#panel').setAttribute('aria-expanded', String($('#panel').getAttribute('aria-expanded') !== 'true'))
 function disconnect() {
+  audio.autoBacking(false)
   voice?.stop()
   if (session && recording) void stopRecording()
   cameraSource.disabled = true
@@ -1185,7 +1167,7 @@ function stop(error) {
   disconnect()
   $('#debug').checked = false
   $('#debug').onchange()
-  for (const player of players) player.assist = 'Manual'
+  for (const player of players) if (player.assist !== 'Auto dance') player.assist = 'Manual'
   calibrate.disabled = true
   stage.classList.remove('live', 'tracked', 'camera-transition')
   cameraSource.hidden = true
@@ -1215,7 +1197,8 @@ function onHands(hands, sourceWidth, sourceHeight) {
     }
     if (hand.tracking && hand.neutral) {
       count++
-      if (player.character === 'Guitarist') readGuitar(player, hand.pose.local, hand.neutral, now)
+      if (player.character === 'Guitarist')
+        readGuitar(player, hand.pose.local, hand.neutral, now, hand.pose)
       if (stageCast.mode !== 'Music' && player.recognize) {
         const recognized = recognize(hand.pose.local, hand.neutral)
         const gesture =
@@ -1349,7 +1332,11 @@ flip.onclick = () => {
   disconnect()
   start(previous)
 }
-camera.onclick = () => (session ? stop() : start())
+camera.onclick = () => {
+  if (session) return stop()
+  if (stageCast.duo) soundOn()
+  start()
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     voice?.stop()

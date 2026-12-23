@@ -7,8 +7,9 @@ function bend(i, by) {
   input[i] = { ...input[i], y: 1 - by }
   return input
 }
-test('strums use speed, cooldown, hysteresis and chord assistance', () => {
+test('manual strums use speed, cooldown and hysteresis', () => {
   const g = new Guitar()
+  g.assisted = false
   assert.equal(g.read(neutral, neutral, 0), undefined)
   const first = g.read(bend(1, 0.32), neutral, 120)
   assert.equal(first.pitches.length, 5)
@@ -22,20 +23,22 @@ test('strums use speed, cooldown, hysteresis and chord assistance', () => {
   const second = g.read(bend(1, 0.52), neutral, 425)
   assert.ok(second.velocity > first.velocity)
   assert.equal(g.hits, 2)
-  assert.equal(g.chord, 'G')
+  assert.equal(g.chord, 'C')
   g.resetInput()
   assert.equal(g.read(bend(1, 0.7), neutral, 640), undefined)
 })
-test('a moderate unhurried index curl can strum at default sensitivity', () => {
+test('a moderate unhurried index curl can strum at default manual sensitivity', () => {
   const g = new Guitar()
+  g.assisted = false
   g.read(neutral, neutral, 0)
   g.read(bend(1, 0.12), neutral, 200)
   const event = g.read(bend(1, 0.24), neutral, 400)
   assert.ok(event, 'the index curl should trigger a strum')
   assert.equal(event.pitches.length, 5)
 })
-test('single notes, pinch selection and no repeats on hold', () => {
+test('manual single notes, pinch selection and no repeats on hold', () => {
   const g = new Guitar()
+  g.assisted = false
   g.read(neutral, neutral, 0)
   const pinch = [neutral[1], ...neutral.slice(1)]
   g.read(pinch, neutral, 35)
@@ -63,8 +66,9 @@ test('synthesis produces a bounded, decaying waveform and cleanup closes audio o
   assert.equal(closed, 1)
 })
 
-test('distinct guitar fingers can play within one cooldown and simultaneous picks are preserved', () => {
+test('manual guitar fingers can play within one cooldown and simultaneous picks are preserved', () => {
   const g = new Guitar()
+  g.assisted = false
   g.read(neutral, neutral, 0)
   assert.equal(g.read(bend(1, 0.5), neutral, 40).pitches.length, 5)
   const indexAndMiddle = bend(1, 0.5)
@@ -98,20 +102,52 @@ test('recording destination tracks still stop when audio disconnect throws', () 
   assert.equal(ended, 1)
 })
 
-test('easy play responds to sideways and upward excursions without firing on jitter or held fingers', () => {
+test('easy melody accepts every finger and both directions, accumulating small deliberate movement', () => {
+  const g = new Guitar()
+  let time = 0
+  let pose = neutral.map((p) => ({ ...p }))
+  g.read(pose, neutral, time)
+  const heard = []
+  for (let step = 0; step < 16; step++) {
+    const i = step % 5,
+      axis = step % 2 ? 'x' : 'y',
+      sign = step % 4 < 2 ? 1 : -1
+    for (let chunk = 0; chunk < 3; chunk++) {
+      pose = pose.map((p, j) => (j === i ? { ...p, [axis]: p[axis] + sign * 0.04 } : p))
+      const note = g.read(pose, neutral, (time += 60))
+      if (note) heard.push(note)
+    }
+  }
+  assert.deepEqual(
+    heard.map((n) => n.pitches[0]),
+    [60, 64, 67, 64, 62, 67, 71, 67, 69, 64, 60, 64, 65, 69, 65, 60],
+  )
+  assert.ok(heard.every((n) => n.pitches.length === 1 && n.velocity >= 0.44 && n.velocity <= 0.78))
+  assert.equal(g.chord, 'F')
+})
+
+test('easy melody ignores jitter, simultaneous duplicates, held positions and idle gaps', () => {
   const g = new Guitar()
   const move = (i, x, y) => neutral.map((p, j) => (j === i ? { x: p.x + x, y: p.y + y } : p))
   g.read(neutral, neutral, 0)
-  for (let time = 20; time <= 200; time += 20)
-    assert.equal(g.read(move(2, 0.02 * Math.sin(time), 0.035), neutral, time), undefined)
-  const pick = g.read(move(2, 0.24, 0), neutral, 230)
-  assert.equal(pick.pitches.length, 1)
-  for (let time = 250; time <= 500; time += 25)
-    assert.equal(g.read(move(2, 0.24, 0), neutral, time), undefined)
-  g.read(neutral, neutral, 525)
-  assert.equal(g.read(move(2, 0, 0.24), neutral, 550).pitches.length, 1)
-  g.read(neutral, neutral, 575)
-  assert.equal(g.read(move(1, -0.24, 0.02), neutral, 600).pitches.length, 5)
+  for (let t = 20; t <= 200; t += 20)
+    assert.equal(g.read(move(2, 0.02 * Math.sin(t), 0.035), neutral, t), undefined)
+  const first = g.read(move(0, 0.16, 0), neutral, 220)
+  assert.deepEqual(first.pitches, [60])
+  const all = neutral.map((p) => ({ x: p.x + 0.25, y: p.y - 0.2 }))
+  assert.equal(g.read(all, neutral, 240), undefined, 'global cooldown discards duplicate movements')
+  for (let t = 260; t <= 600; t += 20) assert.equal(g.read(all, neutral, t), undefined)
+  const reversal = g.read(neutral, neutral, 620)
+  assert.deepEqual(reversal.pitches, [64])
+  assert.equal(
+    g.read(all, neutral, 1300),
+    undefined,
+    'reacquire primes current pose rather than emitting',
+  )
+  assert.equal(g.read(all, neutral, 1350), undefined)
+  g.resetInput()
+  assert.equal(g.read(neutral, neutral, 1380), undefined)
+  assert.equal(g.hits, 2)
 })
 
 test('manual play retains downward strums and chord progression survives intervening picks', () => {
@@ -140,27 +176,159 @@ test('warmer string excitation starts at zero and retains a bounded decaying wav
   assert.ok(samples.slice(-1000).every((v) => Math.abs(v) < 0.001))
 })
 
-test('easy play does not mistake a naturally close thumb for a pinch or mute unrelated fingers', () => {
+test('easy melody responds to meaningful palm roll and pitch, not angle wrap or static holds', () => {
   const g = new Guitar()
-  const close = neutral.map((p, i) => (i === 0 ? { x: neutral[1].x - 0.25, y: 1 } : p))
-  g.read(close, close, 0)
-  const move = close.map((p, i) => (i === 3 ? { ...p, x: p.x + 0.3 } : p))
-  assert.equal(g.read(move, close, 100).pitches.length, 1)
-  const pinch = close.map((p, i) => (i === 0 ? close[1] : p))
-  g.read(pinch, close, 200)
-  assert.equal(g.chord, 'G')
-  const middle = pinch.map((p, i) => (i === 2 ? { ...p, y: p.y - 0.3 } : p))
-  assert.equal(g.read(middle, close, 250).pitches.length, 1)
+  g.read(neutral, neutral, 0, { angle: Math.PI - 0.02, pitch: 0 })
+  assert.equal(g.read(neutral, neutral, 150, { angle: -Math.PI + 0.02, pitch: 0 }), undefined)
+  assert.deepEqual(g.read(neutral, neutral, 300, { angle: -Math.PI + 0.28, pitch: 0 }).pitches, [60])
+  assert.equal(g.read(neutral, neutral, 450, { angle: -Math.PI + 0.28, pitch: 0 }), undefined)
+  assert.deepEqual(g.read(neutral, neutral, 600, { angle: -Math.PI + 0.28, pitch: 0.24 }).pitches, [64])
+  assert.equal(g.read(neutral, neutral, 750, { angle: -Math.PI + 0.28, pitch: 0.24 }), undefined)
 })
 
-test('reacquiring a held finger at high sensitivity requires re-arming before any note', () => {
+test('reacquiring a held finger at high sensitivity requires fresh motion before any note', () => {
   const g = new Guitar()
   g.sensitivity = 2
   g.read(neutral, neutral, 0)
   const held = bend(2, 0.14)
-  g.read(held, neutral, 300)
-  assert.equal(g.read(held, neutral, 333), undefined)
+  g.read(held, neutral, 500)
+  assert.equal(g.read(held, neutral, 533), undefined)
   assert.equal(g.hits, 0)
-  g.read(neutral, neutral, 350)
-  assert.equal(g.read(held, neutral, 383).pitches.length, 1)
+  assert.equal(g.read(neutral, neutral, 550).pitches.length, 1)
+})
+
+test('first note during explicit audio resume plays once, and stopping cancels pending notes', async () => {
+  const engine = new AudioEngine()
+  let resolveResume,
+    played = 0
+  const ctx = {
+    state: 'suspended',
+    currentTime: 0,
+    sampleRate: 8000,
+    resume() {
+      return new Promise((resolve) => {
+        resolveResume = () => {
+          this.state = 'running'
+          resolve()
+        }
+      })
+    },
+    async close() {
+      this.state = 'closed'
+    },
+    createGain() {
+      return { gain: {}, connect() {} }
+    },
+    createBuffer(_channels, size) {
+      const data = new Float32Array(size)
+      return { getChannelData: () => data }
+    },
+    createBufferSource() {
+      return {
+        connect() {},
+        start() {
+          played++
+        },
+      }
+    },
+  }
+  engine.ctx = ctx
+  engine.output = {}
+  const note = { pitches: [60], velocity: 0.6 }
+  assert.equal(engine.play(note), false, 'no implicit resume without explicit interaction')
+  const enabling = engine.enable()
+  assert.equal(engine.play(note), true)
+  assert.equal(played, 0)
+  resolveResume()
+  assert.equal(await enabling, true)
+  assert.equal(played, 1)
+  ctx.state = 'suspended'
+  const again = engine.enable()
+  engine.play(note)
+  engine.stop()
+  resolveResume()
+  assert.equal(await again, false)
+  assert.equal(played, 1)
+})
+
+test('automatic Duo backing needs an unlocked context, remains phase-aligned, and stops without cutting other notes', (t) => {
+  const engine = new AudioEngine()
+  t.after(() => engine.stop())
+  const scheduled = []
+  let disconnected = 0
+  const bus = {
+    connect() {},
+    disconnect() {
+      disconnected++
+    },
+  }
+  const ctx = {
+    state: 'suspended',
+    currentTime: 10,
+    createGain: () => bus,
+    async close() {
+      this.state = 'closed'
+    },
+  }
+  engine.ctx = ctx
+  engine.output = {}
+  engine.play = (event, at, destination) => {
+    scheduled.push({ event, at, destination })
+    return true
+  }
+  engine.autoBacking(true)
+  assert.equal(engine.backingBeatMs(), null)
+  assert.equal(scheduled.length, 0, 'must not unlock the audio context automatically')
+  ctx.state = 'running'
+  engine.autoBacking(false)
+  assert.equal(scheduled.length, 0, 'no backing while tracking is ineligible')
+  engine.autoBacking(true)
+  const timer = engine.timer
+  assert.equal(scheduled.length, 1)
+  assert.equal(scheduled[0].at, 10)
+  assert.equal(scheduled[0].event.velocity, 0.35)
+  assert.equal(scheduled[0].destination, bus)
+  engine.autoBacking(true)
+  assert.equal(engine.timer, timer, 'repeated tracking updates must not restart the beat')
+  assert.equal(scheduled.length, 1)
+  ctx.currentTime = 10.2
+  engine.tickBacking()
+  assert.equal(scheduled.at(-1).at, 10.2)
+  assert.equal(scheduled.at(-1).event.velocity, 0.21)
+  ctx.currentTime = 11.8
+  engine.tickBacking()
+  assert.equal(Math.round(engine.backingBeatMs()), 1800)
+  assert.ok(
+    scheduled.slice(2).every((n) => n.at >= 11.8),
+    'skip missed notes instead of bursting',
+  )
+  engine.autoBacking(false)
+  assert.equal(engine.backingBeatMs(), null)
+  assert.equal(engine.timer, null)
+  assert.equal(disconnected, 1)
+  engine.autoBacking(false)
+  assert.equal(disconnected, 1)
+  assert.equal(ctx.state, 'running', 'other instrument sound is not closed')
+})
+
+test('explicit manual backing survives automatic tracking loss and stops on its own toggle', (t) => {
+  const engine = new AudioEngine()
+  t.after(() => engine.stop())
+  engine.ctx = {
+    state: 'running',
+    currentTime: 0,
+    createGain: () => ({ connect() {}, disconnect() {} }),
+    async close() {},
+  }
+  engine.output = {}
+  engine.play = () => true
+  engine.backing(true)
+  const timer = engine.timer
+  engine.autoBacking(true)
+  engine.autoBacking(false)
+  assert.equal(engine.timer, timer)
+  assert.equal(engine.backingBeatMs(), 0)
+  engine.backing(false)
+  assert.equal(engine.timer, null)
+  assert.equal(engine.backingBeatMs(), null)
 })

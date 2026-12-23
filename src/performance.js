@@ -210,17 +210,55 @@ export function sampleJesterInteraction(interaction, now, manualHands) {
   return { hands, balls }
 }
 
-export function perform(player, now) {
+export function autoDanceEligible(player, context) {
+  return (
+    player.assist === 'Auto dance' &&
+    context.duo &&
+    context.tracked &&
+    ['Kathputli', 'Folk Dancer'].includes(player.character) &&
+    !player.animation?.active
+  )
+}
+
+export function perform(player, now, context = { duo: false, tracked: false, beatMs: null }) {
   const { motion: m, dynamics: d, frame, action } = player
   const elapsed = player.specialtyStarted == null ? null : Math.max(0, now - player.specialtyStarted)
   player.specialtyTime = elapsed
   const specialty = elapsed !== null && ['Jester', 'Robot'].includes(player.character)
-  const assist = specialty ? 'Manual' : player.assist
+  const autoDance = !specialty && autoDanceEligible(player, context)
+  if (autoDance) player.autoDanceStarted ??= now
+  else player.autoDanceStarted = null
+  const assist = specialty
+    ? 'Manual'
+    : player.assist === 'Auto dance'
+      ? autoDance
+        ? 'Dance'
+        : 'Manual'
+      : player.assist
+  const strength = autoDance ? clamp((now - player.autoDanceStarted) / 220, 0, 1) : 1
   const phase = (now * Math.PI) / 300
   const beat = Math.sin(phase)
   const bounce = Math.abs(beat)
   d.nod = 0
-  if (assist === 'Dance') {
+  if (autoDance) {
+    // Two beats for a gentle left-right circle: both actors share the audio
+    // clock, facing opposite movements without orbiting away from the hand.
+    const folkPhase = ((context.beatMs ?? now) * Math.PI) / 600 + (player.index || 0) * Math.PI
+    const step = Math.cos(folkPhase) * strength
+    const swing = Math.sin(folkPhase) * strength
+    d.sway += swing * 0.12
+    d.bob += Math.abs(step) * 0.1
+    d.nod = swing * 0.08
+    m[0].x += swing * 0.16
+    m[4].x += swing * 0.16
+    m[0].y += step * 0.19
+    m[4].y -= step * 0.19
+    m[1].y += Math.max(0, step) * 0.24
+    m[3].y += Math.max(0, -step) * 0.24
+    m[1].x += swing * 0.11
+    m[3].x -= swing * 0.11
+    m[2].x += swing * 0.09
+  } else if (assist === 'Dance') {
     d.sway += beat * 0.15
     d.bob += bounce * 0.17
     d.nod = beat * 0.15
@@ -228,7 +266,7 @@ export function perform(player, now) {
     m[4].y -= 0.23 * beat
     m[2].x += beat * 0.16
   }
-  if (assist === 'Walk' || assist === 'Dance') {
+  if (!autoDance && (assist === 'Walk' || assist === 'Dance')) {
     m[1].y += 0.38 * Math.max(0, beat)
     m[3].y += 0.38 * Math.max(0, -beat)
     m[1].x += Math.cos(phase) * 0.17

@@ -16,7 +16,7 @@ Open the localhost URL printed by Vite, normally http://localhost:5173/. The pag
 ## Play
 
 1. Choose **Launch Studio**. With the camera off, drag a dot with a mouse or touch. You can also Tab to a dot and use the arrow keys. The preview starts with one knee raised.
-2. Choose **Start camera** and allow camera access. Keep one relaxed open hand in good light with the entire wrist and all fingertips visible. Hold still for five good frames to set neutral automatically. An upright hand keeps the puppet close to the lower palm; turning the hand horizontal releases the suspension into a deeper free hang, with the strings still attached.
+2. Choose **Start camera** and allow camera access. Keep one relaxed open hand in good light with the entire wrist and all fingertips visible. Hold still for five good frames to set neutral automatically. An upright hand keeps a visibly sized puppet near the palm, even if the wrist or thumb is low in the image. Turning the hand horizontal releases the suspension into a deeper free hang, with the strings still attached. Forward tilt changes Auto motion tuning without forcing an otherwise upright hand into the lower placement.
 3. When the status reads **Tracking hand**, spread or curl individual fingers. Move closer to enlarge the puppet, or rotate the hand in the image plane to tilt it.
 4. To re-center the motion, hold the desired open pose and choose **Calibrate pose**. The button is disabled without a usable open hand. Start a new session to clear calibration.
 5. Choose **Stop camera** to release all camera tracks, terminate the worker and restore the preview. If the stage is expanded, exit with its upper-right button or Escape first.
@@ -25,31 +25,30 @@ Use the sun or moon to switch between Light and Dark. The theme persists. On dev
 
 ## Perform a show
 
-| Mode   | Quick start                                                                                                                                                                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Solo   | Either hand drives A. Try Street Star, the original sunglasses character.                                                                                                                                                                               |
-| Duo    | Starts with Kathputli and Folk Dancer. Left hand drives A, right hand drives B. Use the A/B buttons to edit either performer.                                                                                                                           |
-| Circus | One Jester by default, warm lighting, curtains and stage. With the camera, move thumb or pinky to toss a ball, return to neutral to rearm; the receiving hand catches it. Camera-off Juggle demo starts a cascade. Select another character if desired. |
-| Music  | One Guitarist performs with either hand. Switching from Duo or Circus does not carry over a second performer.                                                                                                                                           |
+| Mode  | Quick start                                                                                                                     |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Solo  | Either hand drives Street Star.                                                                                                 |
+| Music | Either hand drives Guitarist. Move any finger to play the melody.                                                               |
+| Duo   | Left hand drives Kathputli; right hand drives Folk Dancer. Both start in Auto dance. Use A/B to edit each performer's settings. |
 
-Character, calibration, motion, guitar and finger assignment settings belong to the selected performer. Solo, Duo and Circus accept all characters. Music always features one Guitarist. Solo, Duo and Circus remember deliberate character choices within their own mode. The camera, backdrop, audio output and visibility toggles are shared. Scroll the controls panel for additional options. A change between one and two hands starts fresh calibration. Open both hands and let them settle.
+The cast is fixed to each mode. Calibration, motion and finger assignments belong to the selected performer. Camera, backdrop, audio output and visibility are shared. A change between one and two hands starts fresh calibration; open both hands and let them settle.
 
 - **Manual** leaves movement to your fingers and physics. **Dance** and **Walk** add movement to your current input. **Dance together** uses the same beat for both puppets. Return to Manual to stop the assistance.
-- **Story gestures** offers Wave, Bow, Jump and Nod. For hands-free cues turn on **Recognize gestures**. Fold your pinky to jump (except Circus Jester), ring and pinky to wave, index and middle to nod, or all four fingers to bow. Reopen to rearm. Keep recognition off while playing guitar to avoid overlapping cues. On supported browsers, enable offline English if requested, then click **Voice cue (English)** and say Wave, Bow, Jump or Nod. Listening is local and one-shot: allow microphone access if prompted, wait for the listening status, then say one exact word. The listening window lasts seven seconds after startup; startup itself times out after twelve seconds. It is unavailable during recording or pose playback. The gesture buttons are always the fallback.
-- **Folk stage** controls curtains, floor and warm light separately. **Audio** includes an optional original plucked accompaniment, volume and mute. Stop camera closes the audio context, clears accompaniment and returns the cast to manual preview.
-- **Motion style** defaults to Auto: calibrate an open upright palm, then tilt it sideways or toward the camera to move continuously from Classic Wooden Marionette through Natural Swing to Loose Ragdoll. Camera-off Auto uses each character’s tuned Classic control. Guitarist, Jester and Robot keep act-specific controls while Auto changes their hanging movement. Select any of the three styles manually for direct tuning. The fixed-step spring model gives the body weighted sag and damped sway beneath moving hand controls; it is not a full rigid-body simulation. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced settings**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
+- **Story gestures** offers Wave, Bow, Jump and Nod. For hands-free cues turn on **Recognize gestures**. Fold your pinky to jump, ring and pinky to wave, index and middle to nod, or all four fingers to bow. Reopen to rearm. Keep recognition off while playing guitar to avoid overlapping cues. On supported browsers, enable offline English if requested, then click **Voice cue (English)** and say Wave, Bow, Jump or Nod. Listening is local and one-shot: allow microphone access if prompted, wait for the listening status, then say one exact word. The listening window lasts seven seconds after startup; startup itself times out after twelve seconds. It is unavailable during recording or pose playback. The gesture buttons are always the fallback.
+- **Folk stage** controls curtains, floor and warm light separately. **Audio** includes volume, mute and optional manual accompaniment. In Duo, Auto dance starts local folk backing when both performers are tracked and calibrated, both use Auto dance, and sound is enabled. It stops when either loses tracking, you mute, or you leave Duo. Stop camera closes the audio context, clears accompaniment and returns the cast to manual preview.
+- **Motion style** defaults to Auto: calibrate an open upright palm, then tilt it sideways or toward the camera to move continuously from Classic Wooden Marionette through Natural Swing to Loose Ragdoll. Camera-off Auto uses each character’s tuned Classic control. The Guitarist keeps instrument-specific controls while Auto changes the puppet’s hanging movement. Select any of the three styles manually for direct tuning. The fixed-step spring model gives the body weighted sag and damped sway beneath moving hand controls; it is not a full rigid-body simulation. Adjust intensity, weight, spring stiffness, damping, gravity, string elasticity and jiggle under **Advanced settings**. All values are relative. Lower damping permits longer oscillation. More stiffness settles faster. Zero intensity bypasses spring displacement. Ragdoll stays constrained.
 
 ## Play the guitar
 
-Choose Music or select Guitarist, then allow sound. The instrument holds both hands in playing position. Your other strings still drive the head and feet. Open your hand between strokes.
+Choose Music, then allow sound. The instrument holds both hands in playing position. Your other strings still drive the head and feet. Open your hand between strokes.
 
-| Gesture                    | Response                                                  |
-| -------------------------- | --------------------------------------------------------- |
-| Move your index finger     | Strum a chord. Faster or larger movements play louder.    |
-| Move middle, ring or pinky | Pick a low, middle or high chord tone.                    |
-| Pinch thumb and index      | Advance the chord. Separate the fingers before repeating. |
+| Gesture                          | Response                                         |
+| -------------------------------- | ------------------------------------------------ |
+| Move any finger in any direction | Play the next note of a repeating guitar melody. |
+| Gently rotate your palm          | Play the next note of the same melody.           |
+| Hold still                       | Stay silent until you move again.                |
 
-Easy play is enabled by default. Move your fingers sideways, upward or downward, then bring them back toward the open-hand position before playing again. Chords follow C, G, Am, F on successive strums, while single notes stay in the current chord. No music knowledge is required. In **Advanced settings → Guitar tuning**, turn **Assisted chords** off for deliberate downward flicks and curls with your selected chord, or adjust **Finger sensitivity**. The stage shows the active note or chord. Try the four play buttons or drag the preview dots to practice. Press **Strum** if the browser has suspended sound. The guitar assignment uses physical fingers independently of string remapping.
+Easy play is enabled by default. Any deliberate finger movement, including reversing direction, advances a tune through the chord tones of C, G, Am and F. No music knowledge or manual buttons are required. In **Advanced settings → Guitar tuning**, turn **Assisted chords** off to select a chord yourself, flick your index finger downward to strum, curl middle, ring or pinky to pick separate notes, or pinch thumb and index to change chords. Finger sensitivity adjusts how much motion is needed. Select Music or Guitarist, then move your fingers or drag the preview dots to perform. If the browser has suspended sound, tap Music or a finger marker to enable it. The guitar assignment uses physical fingers independently of string remapping.
 
 ## Default strings
 
@@ -64,17 +63,6 @@ Easy play is enabled by default. Move your fingers sideways, upward or downward,
 Left and right refer to the puppet in the camera-off preview. The rig reflects with the hand so the thumb and pinky stay on the outside. **Mirror camera** flips video, rig and markers together without changing calibration. Each mapping dropdown swaps two assignments to keep one finger per endpoint. **Show strings** hides or restores the lines and attachment points while leaving fingertip markers visible.
 
 Increase **Sensitivity** for more travel. Lower **Smoothing** for faster response, or raise it for a steadier pose. **Show markers** toggles the dots independently. **Reset controls** returns to Solo, restores the default cast and settings and stops sound.
-
-## Import a character
-
-Use **Import character** on the selected performer. The importer accepts a self-contained glTF 2.0 file (.glb or .gltf) up to 12 MiB with embedded buffers and textures. Only load trusted models. External asset requests are blocked. The file stays local. Use a single scene and triangle primitives, up to 150,000 vertices and 150,000 triangles combined. Use embedded PNG or JPEG up to 2048 pixels per side and 4,194,304 total pixels. Omit animations, extensions, sparse data and morph targets. See [import limits](../SECURITY.md).
-
-The supported rig is a segmented marionette. Supply 14 individually named leaf meshes with one material per mesh. Include `Head` and `Torso`, plus the following names with both `Left` and `Right` prefixes.
-
-- `UpperArm`, `Forearm`, `Hand`
-- `Thigh`, `Shin`, `Foot`
-
-For example, use `LeftUpperArm` and `RightFoot`. Author each piece about its own center in local space, with zero local translation, Y up, front facing +Z and long bones pointing along +Y. Bake shape and scale into each mesh. Use roughly 0.94 units per arm segment, 0.97 per leg segment, a 1.5-unit torso and a 2-unit head. Position in a parent group for authoring if needed. Only the parts' local transforms are retained. The app supplies pivots and IK. Arbitrary skinned skeletons, external textures and clip retargeting are unsupported.
 
 ## How it works
 

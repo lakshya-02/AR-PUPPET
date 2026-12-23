@@ -320,11 +320,15 @@ test('upright and sideways hands support a closer character without shortening t
     previous = frame
   }
   const low = hangFrame({ ...source, y: 100 }, 800, 600)
-  assert.ok(low.scale < normal.scale && low.fit < 1, 'low hand fades rather than overlapping the palm')
+  assert.ok(
+    low.scale < normal.scale && low.fit === 1,
+    'upright control keeps a usable minimum even near the lower edge',
+  )
+  assert.ok(low.scale * 7.5 >= 600 * 0.22 - 1e-6)
   assert.ok(low.y - 3.6 * low.scale >= 15 - 1e-6, 'low hand fits the whole doll')
 })
 
-test('large upright hand close to the camera keeps the doll near lower palm and clear of the fingertips', () => {
+test('large upright hand places the doll near its palm regardless of a distant low thumb', () => {
   const close = {
     x: 836,
     y: 339,
@@ -344,7 +348,15 @@ test('large upright hand close to the camera keeps the doll near lower palm and 
   const top = frame.y + 3.9 * frame.scale
   const wrist = close.y - close.scale * 0.58 * Math.cos(close.angle)
   assert.ok(top > wrist + 40, `head should be close to the palm, got ${top}`)
-  assert.ok(top < Math.min(...close.markers.map((p) => p.y)) - 6)
+  assert.ok(top < Math.min(...close.markers.slice(1).map((p) => p.y)) - 6)
+  const shiftedThumb = {
+    ...close,
+    markers: close.markers.map((p, i) => (i === 0 ? { ...p, y: 100 } : p)),
+  }
+  const shifted = hangFrame(shiftedThumb, 1105, 616)
+  near(shifted.y, frame.y)
+  near(shifted.scale, frame.scale)
+  assert.deepEqual(shifted.markers, shiftedThumb.markers)
   assert.ok(frame.y - 3.4 * frame.scale >= 8, 'feet must not extend below the stage')
   assert.ok(frame.scale > 10 && frame.fit === 1, 'close hand still has a visibly sized puppet')
 })
@@ -529,5 +541,177 @@ test('close rear-camera portrait wrist near the bottom still reveals the upright
       assert.ok(Math.abs(frame.scale - previous.scale) < 1)
       previous = frame
     }
+  }
+})
+
+test('close mobile front-camera open and back hands show a usable palm-centered doll despite low thumb or wrist', () => {
+  const poses = [
+    {
+      center: [0.57, 0.65],
+      wrist: [0.6, 0.99],
+      thumb: [0.06, 0.72],
+      fingers: [
+        [0.16, 0.32],
+        [0.3, 0.22],
+        [0.45, 0.25],
+        [0.56, 0.35],
+      ],
+    },
+    {
+      center: [0.62, 0.53],
+      wrist: [0.64, 0.96],
+      thumb: [0.26, 0.59],
+      fingers: [
+        [0.42, 0.23],
+        [0.57, 0.13],
+        [0.72, 0.16],
+        [0.85, 0.23],
+      ],
+    },
+    {
+      center: [0.43, 0.62],
+      wrist: [0.4, 0.99],
+      thumb: [0.82, 0.61],
+      fingers: [
+        [0.17, 0.38],
+        [0.29, 0.23],
+        [0.45, 0.25],
+        [0.58, 0.34],
+      ],
+    },
+  ]
+  for (const [width, height] of [
+    [390, 472],
+    [360, 435],
+  ])
+    for (const data of poses) {
+      const point = ([x, y]) => ({ x: x * width, y: (1 - y) * height })
+      const [wrist, ...knuckles] = [
+        data.wrist,
+        ...data.fingers.map(([x, y]) => [
+          x * 0.75 + data.center[0] * 0.25,
+          y * 0.4 + data.center[1] * 0.6,
+        ]),
+      ].map(point)
+      const center = point(data.center)
+      const hand = {
+        ...center,
+        scale: height * 0.42,
+        angle: 0,
+        side: 1,
+        palm: [wrist, ...knuckles],
+        markers: [data.thumb, ...data.fingers].map(point),
+      }
+      const frame = hangFrame(hand, width, height)
+      assert.equal(frame.fit, 1)
+      assert.ok(frame.scale * 7.5 >= height * 0.3 - 1e-6)
+      assert.ok(frame.scale * 7.5 <= height * 0.64 + 1e-6)
+      assert.ok(frame.y - 3.6 * frame.scale >= 0)
+      assert.ok(frame.y + 3.9 * frame.scale <= height)
+      assert.ok(frame.y + 3.9 * frame.scale > hand.y - height * 0.05, 'top stays near palm')
+      assert.deepEqual(frame.markers, hand.markers)
+      const changed = {
+        ...hand,
+        markers: hand.markers.map((p, i) => (i ? p : { ...p, y: height * 0.04 })),
+      }
+      const thumbLow = hangFrame(changed, width, height)
+      near(thumbLow.y, frame.y)
+      near(thumbLow.scale, frame.scale)
+      const mirrorPoint = (p) => ({ ...p, x: width - p.x })
+      const mirrored = {
+        ...hand,
+        x: width - hand.x,
+        side: -1,
+        angle: -hand.angle,
+        palm: hand.palm.map(mirrorPoint),
+        markers: hand.markers.map(mirrorPoint),
+      }
+      const opposite = hangFrame(mirrored, width, height)
+      near(opposite.y, frame.y)
+      near(opposite.scale, frame.scale)
+      near(opposite.x, width - frame.x)
+      assert.deepEqual(opposite.markers, mirrored.markers)
+      const rot = (p) => ({ x: hand.x - (p.y - hand.y), y: hand.y + (p.x - hand.x) })
+      const horizontal = {
+        ...hand,
+        angle: Math.PI / 2,
+        palm: hand.palm.map(rot),
+        markers: hand.markers.map(rot),
+      }
+      const falling = hangFrame(horizontal, width, height)
+      if (falling.fit > 0)
+        assert.ok(
+          falling.y + 3.9 * falling.scale <
+            Math.min(...horizontal.palm.map((p) => p.y), ...horizontal.markers.map((p) => p.y)) - 5,
+        )
+      assert.equal(falling.hangDepth, 1)
+      assert.deepEqual(falling.markers, horizontal.markers)
+      let previous = frame
+      for (let n = 1; n <= 120; n++) {
+        const transition = hangFrame(hand, width, height, n / 120)
+        assert.ok(Math.abs(transition.y - previous.y) < height * 0.025)
+        assert.ok(Math.abs(transition.scale - previous.scale) < 1)
+        previous = transition
+      }
+    }
+})
+
+test('close measured palms keep an upright puppet near the palm and a short horizontal hang', () => {
+  const width = 1104,
+    height = 616
+  const uprightFrames = []
+  for (const mirror of [false, true]) {
+    const landmarks = hand(65, 0, 1.8)
+    const projected = project(read(landmarks), 640, 480, width, height, mirror)
+    const frame = hangFrame(projected, width, height)
+    const wrist = projected.palm[0].y
+    const knuckles = projected.palm.slice(1).reduce((sum, point) => sum + point.y, 0) / 4
+    const top = frame.y + 3.9 * frame.scale
+    assert.equal(frame.fit, 1)
+    assert.ok(top > wrist + 20 && top < knuckles - 20, 'upright puppet stays within the palm')
+    assert.deepEqual(frame.markers, projected.markers)
+    uprightFrames.push(frame)
+
+    const distantThumb = hand(65, 0, 1.8)
+    distantThumb[4].y += 0.25
+    const shifted = hangFrame(
+      project(read(distantThumb), 640, 480, width, height, mirror),
+      width,
+      height,
+    )
+    near(shifted.y, frame.y)
+    near(shifted.scale, frame.scale)
+    assert.notDeepEqual(shifted.markers, frame.markers)
+  }
+  near(uprightFrames[0].x + uprightFrames[1].x, width)
+
+  const measuredAtAngle = (angle) => {
+    const landmarks = hand(65, angle, 0.8).map((point) => ({
+      ...point,
+      y: point.y - 100 / 480,
+    }))
+    return project(read(landmarks), 640, 480, width, height, false)
+  }
+  const horizontal = measuredAtAngle(-Math.PI / 2)
+  const dropped = hangFrame(horizontal, width, height)
+  const support = Math.min(
+    ...horizontal.palm.map((point) => point.y),
+    ...horizontal.markers.map((point) => point.y),
+  )
+  const top = dropped.y + 3.9 * dropped.scale
+  assert.equal(dropped.hangDepth, 1)
+  assert.ok(
+    top < support - 5 && support - top < horizontal.scale * 0.45,
+    'horizontal follow-through stays short',
+  )
+  assert.deepEqual(dropped.markers, horizontal.markers)
+
+  let previous = hangFrame(measuredAtAngle(0), width, height)
+  for (let i = 1; i <= 100; i++) {
+    const angle = (-Math.PI / 2) * (i / 100)
+    const frame = hangFrame(measuredAtAngle(angle), width, height)
+    assert.ok(Math.abs(frame.y - previous.y) < 8)
+    assert.ok(Math.abs(frame.scale - previous.scale) < 1)
+    previous = frame
   }
 })

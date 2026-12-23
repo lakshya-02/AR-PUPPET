@@ -6,6 +6,7 @@ import { hangFrame } from '../src/tracking.js'
 import { poseRig } from '../src/rig.js'
 import {
   characters,
+  autoDanceEligible,
   createJesterInteraction,
   jesterHands,
   cue,
@@ -327,4 +328,175 @@ test('robot has held servo poses and transitions only when its act is enabled', 
   p.motion = structuredClone(before)
   assert.equal(perform(p, 200), false)
   assert.deepEqual(p.motion, before)
+})
+
+test('all built-in actors use the larger palm-centered desktop frame, including both Duo performers', () => {
+  const width = 1104
+  const height = 616
+  const point = ([x, y]) => ({ x: width * x, y: height * (1 - y) })
+  const source = {
+    ...point([0.67, 0.53]),
+    scale: height * 0.38,
+    angle: 0,
+    side: 1,
+    palm: [
+      [0.68, 0.85],
+      [0.54, 0.39],
+      [0.62, 0.35],
+      [0.71, 0.34],
+      [0.8, 0.4],
+    ].map(point),
+    markers: [
+      [0.33, 0.44],
+      [0.5, 0.15],
+      [0.6, 0.07],
+      [0.72, 0.09],
+      [0.84, 0.15],
+    ].map(point),
+  }
+  const scene = new Scene()
+  for (const name in characters) {
+    const actor = buildActor(scene, name)
+    const p = player()
+    p.preview = false
+    // The two default Duo characters also occupy separate mirrored hands.
+    const hand =
+      name === 'Kathputli'
+        ? {
+            ...source,
+            x: width - source.x,
+            side: -1,
+            palm: source.palm.map((pt) => ({ ...pt, x: width - pt.x })),
+            markers: source.markers.map((pt) => ({ ...pt, x: width - pt.x })),
+          }
+        : source
+    p.frame = hangFrame(hand, width, height)
+    p.guitar = { chord: 'G' }
+    assert.equal(p.frame.fit, 1)
+    assert.ok(p.frame.scale * 7.5 > height * 0.48)
+    const top = p.frame.y + 3.9 * p.frame.scale
+    assert.ok(top > hand.y && top < height * 0.6)
+    assert.equal(actor.update(p).length, 5)
+    assert.ok(Math.abs(actor.root.scale.y - p.frame.scale / 100) < 1e-9)
+    assert.ok(Math.abs(actor.root.position.x - p.frame.x / 100) < 1e-9)
+    assert.ok(Math.abs(actor.root.position.y - p.frame.y / 100) < 1e-9)
+    assert.equal(Math.sign(actor.root.scale.x), hand.side)
+    const rot = (pt) => ({ x: hand.x - (pt.y - hand.y), y: hand.y + (pt.x - hand.x) })
+    const horizontal = {
+      ...hand,
+      angle: Math.PI / 2,
+      palm: hand.palm.map(rot),
+      markers: hand.markers.map(rot),
+    }
+    p.frame = hangFrame(horizontal, width, height)
+    actor.update(p)
+    if (p.frame.fit > 0)
+      assert.ok(
+        p.frame.y + 3.9 * p.frame.scale <
+          Math.min(...horizontal.palm.map((pt) => pt.y), ...horizontal.markers.map((pt) => pt.y)) - 5,
+      )
+    actor.dispose()
+  }
+})
+
+test('Duo default auto dance follows each tracked hand independently and keeps other modes manual', () => {
+  const a = player(),
+    b = player()
+  a.character = 'Kathputli'
+  b.character = 'Folk Dancer'
+  a.index = 0
+  b.index = 1
+  a.assist = b.assist = 'Auto dance'
+  const motion = (p) => p.motion.map((v) => ({ ...v }))
+  const initial = motion(a)
+  const tracked = { duo: true, tracked: true }
+  const lost = { duo: true, tracked: false }
+  assert.equal(perform(a, 100, tracked), true)
+  assert.deepEqual(a.motion, initial, 'tracking starts with no pose jump')
+  assert.equal(perform(b, 100, lost), false)
+  assert.deepEqual(b.motion, initial)
+  assert.equal(perform(a, 400, tracked), true)
+  assert.notDeepEqual(a.motion, initial)
+  assert.equal(perform(b, 400, tracked), true)
+  assert.deepEqual(b.motion, initial)
+  a.motion = motion(player())
+  b.motion = motion(player())
+  perform(a, 700, tracked)
+  perform(b, 700, tracked)
+  for (const i of [0, 4]) {
+    assert.ok(Math.abs(a.motion[i].y + b.motion[i].y) < 1e-9, 'complementary shared beat')
+  }
+  assert.ok(a.motion[1].y > 0 !== b.motion[1].y > 0)
+  assert.equal(a.frame.x, 400)
+  assert.equal(b.frame.x, 400)
+  assert.equal(a.frame.y, 400)
+  assert.equal(b.frame.y, 400)
+  b.motion = motion(player())
+  assert.equal(perform(b, 800, lost), false)
+  assert.deepEqual(b.motion, initial)
+  assert.equal(perform(b, 900, tracked), true)
+  assert.deepEqual(b.motion, initial, 'reacquisition eases in again')
+  a.motion = motion(player())
+  assert.equal(perform(a, 900, { duo: false, tracked: true }), false)
+  assert.deepEqual(a.motion, initial)
+  a.assist = 'Manual'
+  assert.equal(perform(a, 1000, tracked), false)
+  a.assist = 'Dance'
+  assert.equal(perform(a, 1100, lost), true, 'explicit rehearsal dance remains available')
+  const authored = player()
+  authored.assist = 'Auto dance'
+  authored.character = 'Kathputli'
+  authored.animation = { active: true }
+  assert.equal(autoDanceEligible(authored, tracked), false)
+  assert.equal(perform(authored, 1100, tracked), false)
+  const robot = player()
+  robot.character = 'Robot'
+  robot.assist = 'Auto dance'
+  assert.equal(perform(robot, 1100, tracked), false, 'other characters are not auto-danced')
+})
+
+test('Duo folk motion follows the audio downbeat while preserving separate palm anchors and finger input', () => {
+  const width = 1105,
+    height = 616
+  const cast = [0.3, 0.81].map((x, index) => {
+    const pt = ([x, y]) => ({ x: x * width, y: (1 - y) * height })
+    const source = {
+      ...pt([x, 0.43]),
+      scale: height * 0.28,
+      angle: 0,
+      side: 1,
+      palm: [
+        [x, 0.63],
+        [x - 0.05, 0.33],
+        [x - 0.02, 0.31],
+        [x + 0.02, 0.31],
+        [x + 0.05, 0.35],
+      ].map(pt),
+      markers: [
+        [x - 0.11, 0.46],
+        [x - 0.05, 0.19],
+        [x - 0.01, 0.13],
+        [x + 0.03, 0.15],
+        [x + 0.07, 0.21],
+      ].map(pt),
+    }
+    const p = player()
+    p.character = index ? 'Folk Dancer' : 'Kathputli'
+    p.index = index
+    p.assist = 'Auto dance'
+    p.autoDanceStarted = 0
+    p.frame = hangFrame(source, width, height)
+    return p
+  })
+  const [a, b] = cast
+  assert.ok(a.frame.x + 2.8 * a.frame.scale < b.frame.x - 2.8 * b.frame.scale)
+  for (const p of cast) {
+    const initialFrame = { ...p.frame }
+    p.motion[0].y = 0.3
+    perform(p, 1000 + 200 * p.index, { duo: true, tracked: true, beatMs: 600 })
+    assert.deepEqual(p.frame, initialFrame)
+    assert.ok(p.frame.scale * 7.5 > height * 0.45)
+    assert.ok(p.motion[0].y > 0, 'manual finger input retained over rhythmic motion')
+  }
+  assert.ok(a.motion[3].y > 0 && b.motion[1].y > 0, 'common accented beat alternates their steps')
 })

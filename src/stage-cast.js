@@ -2,7 +2,11 @@ const defaults = {
   Solo: ['Street Star', 'Folk Dancer'],
   Music: ['Guitarist', 'Folk Dancer'],
   Duo: ['Kathputli', 'Folk Dancer'],
-  Circus: ['Jester', 'Folk Dancer'],
+}
+
+/** @param {string} character */
+export function releasedCharacter(character) {
+  return Object.values(defaults).some((cast) => cast.includes(character))
 }
 
 /** @param {number} index */
@@ -11,14 +15,15 @@ export function soloCharacter(index) {
 }
 
 /**
- * Mode policy remembers only character and assist choices. Performer identity,
+ * Mode policy remembers only assist choices; released mode casts are fixed. Performer identity,
  * timeline, tracking, physics and render state remain owned by each performer.
  * @template {{character: string, assist: string}} Player
  */
 export class StageCast {
+  /** @type {keyof typeof defaults} */
   #mode = 'Solo'
   #editing = 0
-  /** @type {Map<string, {character: string, assist: string}[]>} */
+  /** @type {Map<string, string[]>} */
   #memory = new Map()
   #cast
 
@@ -47,7 +52,7 @@ export class StageCast {
 
   /** @param {string} character */
   allowsCharacter(character) {
-    return this.#mode !== 'Music' || character === defaults.Music[0]
+    return character === defaults[this.#mode][this.#editing]
   }
 
   /** @param {number} index */
@@ -66,18 +71,17 @@ export class StageCast {
     if (changed) {
       this.#memory.set(
         previous,
-        this.players.map(({ character, assist }) => ({ character, assist })),
+        this.players.map(({ assist }) => assist),
       )
       const memory = this.#memory.get(name)
       this.players.forEach((p, i) => {
-        const choice = memory?.[i] || { character: defaults[name][i], assist: 'Manual' }
-        p.character = choice.character
-        p.assist = choice.assist
+        p.assist = memory?.[i] || (name === 'Duo' ? 'Auto dance' : 'Manual')
       })
-      // Music is always the single acoustic Guitarist, even after recalling a saved mode.
-      if (name === 'Music') this.players[0].character = defaults.Music[0]
       this.#mode = name
     }
+    this.players.forEach((p, i) => {
+      p.character = defaults[name][i]
+    })
     if (castChanged) this.#cast = this.duo ? this.players : [this.players[0]]
     this.#editing = 0
     return { previous, changed, castChanged }

@@ -1,7 +1,7 @@
-import { characters } from './performance.js'
 import { mountDemo } from './demo-video.js'
 
-const cast = Object.keys(characters)
+// Only the four performers available in the three released modes.
+const cast = ['Street Star', 'Kathputli', 'Folk Dancer', 'Guitarist']
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const caption = document.querySelector('figcaption span')
 const bill = document.querySelector('.bill')

@@ -7,6 +7,15 @@ export const chords = {
   F: [41, 48, 53, 57, 60, 65],
 }
 export const progression = Object.keys(chords)
+// A repeating four-bar phrase: each group is a chord's own tones, so random
+// gestures change the timing and dynamics, never introduce dissonant pitches.
+const melody = [
+  [60, 64, 67, 64],
+  [62, 67, 71, 67],
+  [69, 64, 60, 64],
+  [65, 69, 65, 60],
+]
+const angleDistance = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 export function noteName(midi) {
   return (
     ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'][midi % 12] +
@@ -22,9 +31,11 @@ export class Guitar {
   lastEvent = ''
   hits = 0
   next = false
+  melodyStep = 0
 
   resetInput() {
     this.previous = null
+    this.melodyInput = null
     this.latched = []
   }
 
@@ -49,27 +60,72 @@ export class Guitar {
     this.next = false
   }
 
-  read(local, neutral, now) {
-    // Easy play responds to deliberate finger excursions in any direction.
-    // Manual mode retains the original downward curl and speed requirements.
-    const values = local.map((p, i) =>
-      this.assisted ? Math.hypot(p.x - neutral[i].x, p.y - neutral[i].y) : neutral[i].y - p.y,
+  readMelody(local, now, orientation) {
+    if (local?.length !== 5 || !local.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
+      this.resetInput()
+      return
+    }
+    const snapshot = () => local.map(({ x, y }) => ({ x, y }))
+    const angles = ['angle', 'pitch'].map((key) =>
+      Number.isFinite(orientation?.[key]) ? orientation[key] : null,
     )
+    const input = this.melodyInput
+    if (!input || now < input.time || now - input.time > 450) {
+      this.melodyInput = { anchors: snapshot(), angles, time: now }
+      return
+    }
+    input.time = now
+    const threshold = 0.12 / this.sensitivity
+    let travel = 0
+    for (let i = 0; i < local.length; i++) {
+      const point = local[i],
+        anchor = input.anchors[i]
+      const distance = Math.hypot(point.x - anchor.x, point.y - anchor.y)
+      if (distance >= threshold) {
+        // Rebase on every meaningful excursion, even during debounce. A held
+        // pose cannot become a delayed note when the shared cooldown expires.
+        input.anchors[i] = { x: point.x, y: point.y }
+        travel = Math.max(travel, distance)
+      }
+    }
+    for (let i = 0; i < angles.length; i++) {
+      if (angles[i] === null || input.angles[i] === null) {
+        input.angles[i] = angles[i]
+        continue
+      }
+      const delta = angleDistance(angles[i], input.angles[i])
+      if (delta >= 0.24 / this.sensitivity) {
+        input.angles[i] = angles[i]
+        travel = Math.max(travel, delta * 0.5)
+      }
+    }
+    if (!travel || now - this.lastHit < 125) return
+    const bar = Math.floor(this.melodyStep / 4) % melody.length
+    const pitch = melody[bar][this.melodyStep % 4]
+    this.melodyStep = (this.melodyStep + 1) % (melody.length * 4)
+    this.chord = progression[bar]
+    this.lastHit = now
+    this.lastEvent = noteName(pitch)
+    this.velocity = clamp(0.44 + travel * 0.72, 0.44, 0.78)
+    this.hits++
+    return { pitches: [pitch], velocity: this.velocity }
+  }
+
+  read(local, neutral, now, orientation) {
+    if (this.assisted) return this.readMelody(local, now, orientation)
+    // Manual mode retains deliberate downward curls and speed thresholds.
+    const values = local.map((p, i) => neutral[i].y - p.y)
     const pinch = Math.hypot(local[0].x - local[1].x, local[0].y - local[1].y)
-    const neutralPinch = Math.hypot(neutral[0].x - neutral[1].x, neutral[0].y - neutral[1].y)
-    const pinchClose = this.assisted ? Math.min(0.26, neutralPinch * 0.65) : 0.26
-    const pinchOpen = this.assisted ? Math.min(0.45, neutralPinch * 0.82) : 0.45
-    const thresholdFor = (i) =>
-      (this.assisted ? (i === 1 ? 0.25 : 0.26) : i === 1 ? 0.29 : 0.38) / this.sensitivity
+    const thresholdFor = (i) => (i === 1 ? 0.29 : 0.38) / this.sensitivity
     const prev = this.previous
     this.previous = { values, time: now }
     if (!prev || now - prev.time > 250) {
       this.latched = values.map((v, i) => v >= thresholdFor(i) * 0.42)
-      this.latched[0] = pinch < (this.assisted ? pinchClose : 0.4)
+      this.latched[0] = pinch < 0.4
       return
     }
-    if (pinch > pinchOpen) this.latched[0] = false
-    if (pinch < pinchClose && !this.latched[0]) {
+    if (pinch > 0.45) this.latched[0] = false
+    if (pinch < 0.26 && !this.latched[0]) {
       this.latched[0] = true
       this.rotate()
     }
@@ -79,9 +135,9 @@ export class Guitar {
       if (values[i] < threshold * 0.42) this.latched[i] = false
       if (this.latched[i] || values[i] < threshold) continue
       this.latched[i] = true
-      if (this.latched[0] && (!this.assisted || i === 1)) continue
+      if (this.latched[0]) continue
       const speed = ((values[i] - prev.values[i]) * 1000) / Math.max(8, now - prev.time)
-      if (!this.assisted && i === 1 && speed < 0.55 / this.sensitivity) continue
+      if (i === 1 && speed < 0.55 / this.sensitivity) continue
       const note = this.strike(i - 1, 0.21 + speed * 0.105, now)
       if (!note) continue
       hit = hit
@@ -123,8 +179,28 @@ export class AudioEngine {
       this.output.connect(this.ctx.destination)
     }
     const context = this.ctx
-    if (context.state !== 'running') await context.resume()
-    return this.ctx === context && context.state === 'running'
+    if (context.state === 'running') return true
+    if (this.resuming?.context === context) return this.resuming.promise
+    const request = { context, promise: null }
+    this.resuming = request
+    request.promise = (async () => {
+      try {
+        await context.resume()
+        if (this.ctx !== context || context.state !== 'running') return false
+        const pending = this.pendingNote
+        if (pending && performance.now() - pending.at <= 400) this.play(pending.event)
+        return true
+      } catch (error) {
+        if (this.ctx !== context || this.resuming !== request) return false
+        throw error
+      } finally {
+        if (this.resuming === request) {
+          this.resuming = null
+          this.pendingNote = null
+        }
+      }
+    })()
+    return request.promise
   }
   volume(level) {
     if (this.output) this.output.gain.setTargetAtTime(level, this.ctx.currentTime, 0.012)
@@ -149,12 +225,18 @@ export class AudioEngine {
       },
     }
   }
-  play({ pitches, velocity }, when = this.ctx?.currentTime) {
-    if (this.ctx?.state !== 'running') return false
+  play({ pitches, velocity }, when = this.ctx?.currentTime, destination = this.output) {
+    if (this.ctx?.state !== 'running') {
+      // A fresh explicit click may still be unlocking sound while the first
+      // gesture arrives. Keep at most its latest note, never auto-resume here.
+      if (!this.ctx || this.resuming?.context !== this.ctx) return false
+      this.pendingNote = { event: { pitches, velocity }, at: performance.now() }
+      return true
+    }
     const ctx = this.ctx
     const gain = ctx.createGain()
     gain.gain.value = (velocity * 0.43) / Math.sqrt(pitches.length)
-    gain.connect(this.output)
+    gain.connect(destination)
     pitches.forEach((midi, i) => {
       if (!this.buffers.has(midi)) {
         const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.8), ctx.sampleRate)
@@ -169,25 +251,69 @@ export class AudioEngine {
     return true
   }
   backing(on) {
-    clearInterval(this.timer)
-    if (!on || !this.ctx) return
-    const tune = [48, 67, 72, 55, 74, 67, 48, 69, 65, 55, 62, 64]
-    let i = 0,
-      time = this.ctx.currentTime
-    const tick = () => {
-      const now = this.ctx.currentTime
-      if (time < now - 0.1) time = now
-      while (time < now + 0.11) {
-        this.play({ pitches: [tune[i]], velocity: i % 3 === 0 ? 0.51 : 0.27 }, time)
-        i = (i + 1) % tune.length
-        time += 0.2
-      }
+    this.manualBacking = !!on
+    this.syncBacking()
+  }
+  autoBacking(on) {
+    this.automaticBacking = !!on
+    this.syncBacking()
+  }
+  backingBeatMs() {
+    if (this.backingStart == null || this.ctx?.state !== 'running') return null
+    return Math.max(0, (this.ctx.currentTime - this.backingStart) * 1000)
+  }
+  syncBacking() {
+    if ((!this.manualBacking && !this.automaticBacking) || this.ctx?.state !== 'running') {
+      this.stopBacking()
+      return
     }
-    tick()
-    this.timer = setInterval(tick, 65)
+    if (this.timer) return
+    this.backingStart = this.ctx.currentTime
+    this.backingIndex = 0
+    this.backingBus = this.ctx.createGain()
+    this.backingBus.connect(this.output)
+    this.tickBacking()
+    this.timer = setInterval(() => this.tickBacking(), 65)
+  }
+  tickBacking() {
+    if (this.ctx?.state !== 'running' || this.backingStart == null) {
+      this.stopBacking()
+      return
+    }
+    // Three subdivisions per 600ms beat. The original manual tune remains;
+    // the Duo accompaniment is a quieter, original chord-tone folk pattern.
+    const manual = [48, 67, 72, 55, 74, 67, 48, 69, 65, 55, 74, 64]
+    const folk = [48, 67, 64, 55, 62, 67, 45, 64, 69, 53, 65, 60]
+    const tune = this.manualBacking ? manual : folk
+    const now = this.ctx.currentTime
+    const step = 0.2
+    // Skip missed subdivisions without drifting the shared dance downbeat.
+    if (this.backingStart + this.backingIndex * step < now - 0.1)
+      this.backingIndex = Math.max(this.backingIndex, Math.ceil((now - this.backingStart) / step - 1e-7))
+    while (this.backingStart + this.backingIndex * step < now + 0.11) {
+      const i = this.backingIndex++
+      const velocity = this.manualBacking ? (i % 3 === 0 ? 0.51 : 0.27) : i % 3 === 0 ? 0.35 : 0.21
+      this.play(
+        { pitches: [tune[i % tune.length]], velocity },
+        this.backingStart + i * step,
+        this.backingBus,
+      )
+    }
+  }
+  stopBacking() {
+    clearInterval(this.timer)
+    this.timer = null
+    this.backingStart = null
+    // Silence already scheduled accompaniment without cutting other notes.
+    try {
+      this.backingBus?.disconnect()
+    } catch {}
+    this.backingBus = null
   }
   stop() {
-    clearInterval(this.timer)
+    this.resuming = this.pendingNote = null
+    this.manualBacking = this.automaticBacking = false
+    this.stopBacking()
     if (this.ctx && this.ctx.state !== 'closed') this.ctx.close().catch(() => {})
     this.ctx = this.output = null
     this.buffers.clear()

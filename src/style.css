@@ -500,7 +500,7 @@ dialog form {
 }
 #stage.warm {
   background: radial-gradient(
-    ellipse at 50% 24%,
+    circle farthest-corner at 50% 24%,
     light-dark(#fff2c5, #854026),
     light-dark(#ffce92, #271415)
   );
@@ -874,30 +874,14 @@ dialog form {
   #panel[aria-expanded='false'] + #controls {
     display: none;
   }
-  #controls .heading h2 {
-    display: none;
-  }
   #controls .heading {
-    position: absolute;
-    right: 0;
-    top: 6px;
+    display: none;
   }
   #controls {
     position: relative;
   }
-  #controls #intro {
-    min-height: 36px;
-    padding-right: 44px;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-  }
   #controls #calibrate {
     order: 0;
-  }
-  #controls .heading {
-    z-index: 1;
   }
   #controls select {
     height: 44px;
@@ -917,6 +901,28 @@ dialog form {
 }
 #controls .heading {
   margin-bottom: 2px;
+}
+#controls .advanced-character-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#controls .advanced-character-tools #players {
+  flex: 1;
+  min-width: 0;
+}
+#controls .character-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  font-weight: 560;
+}
+#cast-label {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 #intro,
 small,
@@ -1285,15 +1291,6 @@ small,
   #controls {
     gap: 4px;
     padding-top: 0;
-  }
-  #controls .heading {
-    top: 0;
-  }
-  #controls #intro {
-    min-height: 44px;
-    margin: 0;
-    padding-right: 48px;
-    font-size: 12px;
   }
   #controls #motion-style-status {
     margin: 0;

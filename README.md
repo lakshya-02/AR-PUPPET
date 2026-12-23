@@ -14,8 +14,8 @@ The concept video contains generated imagery. Try the live studio to see the act
 
 ## What you can do
 
-- Control six original 3D characters using one or two hands, with spring-driven motion and inverse kinematics.
-- Use Solo, Music, Duo or Circus mode with stage lighting, gestures and synthesized guitar.
+- Play three modes with fixed casts: **Solo** with Street Star, **Music** with Guitarist, or **Duo** with Kathputli and Folk Dancer.
+- In Music, move any finger to play a guitar melody. In Duo, track both hands for synchronized auto-dance and local folk backing after enabling sound.
 - Capture and edit pose keyframes, export sequences as JSON, and record videos without the editor controls. Camera frames are processed locally. Optional English voice cues require an explicit click and on-device speech recognition; microphone audio is not recorded.
 
 ## Run locally
