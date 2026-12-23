@@ -893,7 +893,7 @@ const stageToolsNext = stageTools.nextSibling
 function updateStageToolsPlacement() {
   const holder = $('#mobile-stage-tools')
   if (!holder) return
-  const external = !!session && portraitTools.matches && !stage.classList.contains('expanded')
+  const external = portraitTools.matches && !stage.classList.contains('expanded')
   const parent = external ? holder : stageToolsParent
   if (stageTools.parentElement !== parent) {
     const focused = stageTools.contains(document.activeElement) ? document.activeElement : null

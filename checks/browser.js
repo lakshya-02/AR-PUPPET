@@ -174,6 +174,11 @@ try {
     [1366, 768],
   ]) {
     await page.setViewportSize({ width, height })
+    const expectedToolbar = width <= 880 && height > width ? 'mobile-stage-tools' : 'stage'
+    await page.waitForFunction(
+      (holder) => document.querySelector('#stage-tools').parentElement.id === holder,
+      expectedToolbar,
+    )
     await mode('Duo')
     assert.equal(await $('.dot:visible').count(), 10)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

@@ -249,7 +249,14 @@ async function check(type) {
       const clean = await $('#clean-preview').boundingBox()
       const tools = await $('#stage-tools').boundingBox()
       assert.ok(hint && clean && tools, 'rehearsal guidance and preview actions stay visible')
-      assert.ok(hint.y + hint.height <= clean.y, 'rehearsal guidance must not overlap controls')
+      const outside = await $('#stage-tools').evaluate(
+        (tools) => tools.parentElement.id === 'mobile-stage-tools',
+      )
+      if (outside) {
+        const stageBox = await $('#stage').boundingBox()
+        assert.ok(tools.y >= stageBox.y + stageBox.height, 'portrait controls must not cover the puppet')
+        assert.ok(hint.y + hint.height <= clean.y || hint.x + hint.width <= clean.x)
+      } else assert.ok(hint.y + hint.height <= clean.y, 'rehearsal guidance must not overlap controls')
       assert.ok(hint.x >= tools.x && hint.x + hint.width <= tools.x + tools.width)
       const emptyStatus = await $('#recording-status').boundingBox()
       assert.ok(emptyStatus.width <= 1 && emptyStatus.height <= 1, 'empty live region consumes no space')

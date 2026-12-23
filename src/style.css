@@ -1136,7 +1136,8 @@ small,
 
 /* Theatre's performance toolbar is a restrained frosted marquee. Other modes,
    recording/clean preview and the exported scenery keep their original styling. */
-#stage.theatre:not(.clean-preview) #stage-tools {
+#stage.theatre:not(.clean-preview) #stage-tools,
+#stage.theatre:not(.clean-preview) + #mobile-stage-tools #stage-tools {
   background: light-dark(#fff6e7, #22191c);
   border-color: light-dark(#bf9b70, #89644e);
   box-shadow:
@@ -1144,25 +1145,28 @@ small,
     inset 0 1px #ffffff28;
 }
 @supports (backdrop-filter: blur(10px)) {
-  #stage.theatre:not(.clean-preview) #stage-tools {
+  #stage.theatre:not(.clean-preview) #stage-tools,
+  #stage.theatre:not(.clean-preview) + #mobile-stage-tools #stage-tools {
     background: light-dark(rgb(255 246 231 / 88%), rgb(34 25 28 / 88%));
     backdrop-filter: blur(12px) saturate(1.12);
   }
   @media (max-width: 880px) {
-    #stage.theatre:not(.clean-preview) #stage-tools {
+    #stage.theatre:not(.clean-preview) #stage-tools,
+    #stage.theatre:not(.clean-preview) + #mobile-stage-tools #stage-tools {
       backdrop-filter: blur(8px) saturate(1.08);
     }
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  #stage.theatre:not(.clean-preview) #stage-tools {
+  #stage.theatre:not(.clean-preview) #stage-tools,
+  #stage.theatre:not(.clean-preview) + #mobile-stage-tools #stage-tools {
     background: light-dark(#fff6e7, #22191c);
     backdrop-filter: none;
   }
 }
 
-/* On portrait phones, keep live-camera actions in normal flow below the
-   image. The stage itself remains the exact tracking/export coordinate space. */
+/* Portrait-phone actions live below the stage so feet and camera are clear.
+   The stage remains the exact tracking/export coordinate space. */
 @media (max-width: 880px) and (orientation: portrait) {
   #stage.live:not(.expanded) {
     height: clamp(420px, 65svh, 720px);
@@ -1177,10 +1181,139 @@ small,
     max-width: none;
     margin: 0;
   }
-  #mobile-stage-tools #hint {
+  body:has(#stage.live, #stage.clean-preview) #mobile-stage-tools #hint {
     display: none;
   }
   #stage.live:not(.expanded) #note {
     bottom: 10px;
+  }
+}
+
+/* Compact phone chrome, with a full 44px hit area around smaller glyphs. */
+@media (max-width: 510px) and (orientation: portrait) {
+  header {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  header .brand {
+    min-height: 44px;
+  }
+  #camera {
+    min-height: 44px;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  #camera-source,
+  #modes button,
+  #players button,
+  #specialty,
+  #play button,
+  #stage-tools a,
+  #stage-tools button {
+    min-height: 44px;
+  }
+  #theme,
+  #help,
+  #reset,
+  #expand,
+  #flip {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    flex: none;
+    isolation: isolate;
+    border: 0;
+    background: transparent;
+  }
+  #theme,
+  #help,
+  #reset {
+    position: relative;
+  }
+  #theme::before,
+  #help::before,
+  #reset::before,
+  #expand::before,
+  #flip::before {
+    position: absolute;
+    z-index: -1;
+    inset: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    content: '';
+  }
+  #theme svg,
+  #help svg,
+  #reset svg,
+  #expand svg,
+  #flip svg,
+  #camera svg {
+    width: 16px;
+    height: 16px;
+  }
+  #modes {
+    padding: 2px;
+  }
+  #modes button {
+    font-size: 13px;
+  }
+  #status {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  #mobile-stage-tools #stage-tools {
+    gap: 4px;
+    padding: 4px;
+  }
+  #stage-tools button,
+  #stage-tools a {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  aside {
+    padding: 6px 10px 24px;
+    gap: 4px;
+  }
+  #panel {
+    padding-inline: 4px;
+    border: 0;
+    background: transparent;
+    font-size: 13px;
+  }
+  #controls {
+    gap: 4px;
+    padding-top: 0;
+  }
+  #controls .heading {
+    top: 0;
+  }
+  #controls #intro {
+    min-height: 44px;
+    margin: 0;
+    padding-right: 48px;
+    font-size: 12px;
+  }
+  #controls #motion-style-status {
+    margin: 0;
+    font-size: 12px;
+  }
+  #controls #more-tools {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 510px) and (orientation: portrait) and (pointer: coarse) {
+  #mobile-stage-tools #hint {
+    flex-basis: auto;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  #hint .keyboard-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
