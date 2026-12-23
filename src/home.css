@@ -229,13 +229,15 @@ main section:not(.poster) {
 }
 .demo-points {
   display: grid;
-  gap: 18px;
-  margin: 28px 0 0;
+  gap: 16px 22px;
+  grid-template-columns: 1fr 1fr;
+  margin: 22px 0 0;
   padding: 0;
   list-style: none;
 }
 .demo-points li {
-  padding-top: 16px;
+  min-width: 0;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 .demo-points h3 {
@@ -245,6 +247,10 @@ main section:not(.poster) {
 }
 .demo-points p {
   max-width: 48ch;
+  font-size: 15px;
+}
+.demo-workflow {
+  margin-top: 18px;
   font-size: 15px;
 }
 main section[aria-label='Privacy information'] {
@@ -392,8 +398,9 @@ footer a {
     font-size: 16px;
   }
   .demo-points {
-    gap: 16px;
-    margin-top: 22px;
+    gap: 14px;
+    margin-top: 18px;
+    grid-template-columns: 1fr;
   }
   .disclosure summary {
     min-height: 64px;

@@ -44,6 +44,9 @@ async function check(type) {
     }
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
+    assert.deepEqual(await $('.demo-points h3').allTextContents(), ['Solo', 'Music', 'Duo', 'Circus'])
+    assert.match(await $('.demo-intro').innerText(), /AI-generated concept preview/)
+    assert.match(await $('.demo-workflow').innerText(), /without a camera.*locally/)
     const lightPalette = await p.evaluate(() => ({
       page: getComputedStyle(document.documentElement).backgroundColor,
       surface: getComputedStyle(document.querySelector('#demo')).backgroundColor,
@@ -172,7 +175,13 @@ async function check(type) {
     assert.equal(darkPalette.page, 'rgb(0, 0, 0)', 'dark background must remain black')
     assert.equal(darkPalette.heading, lightPalette.heading)
     await p.setViewportSize({ width: 390, height: 844 })
-    await inspect('landing-mobile', false)
+    await inspect('landing-mobile')
+    assert.equal(
+      await $('.demo-points').evaluate(
+        (el) => getComputedStyle(el).gridTemplateColumns.split(' ').length,
+      ),
+      1,
+    )
     await compactPrivacy()
     const mobileCopyBox = await $('.copy').boundingBox()
     const mobileFigureBox = await $('figure').boundingBox()
