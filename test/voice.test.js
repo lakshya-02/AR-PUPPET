@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createVoiceController, parseVoiceCommand } from '../src/voice.js'
+import { createVoiceController, parseVoiceCommand, voiceBlockReason } from '../src/voice.js'
 
 function fixture({ availability = 'available', installResult = true } = {}) {
   let instance,
     startCount = 0,
     timer,
+    timeoutMs,
     eligible = true,
     calls = [],
     commands = [],
-    states = []
+    states = [],
+    messages = []
   class Recognition {
     static async available(options) {
       calls.push(['available', options])
@@ -37,10 +39,14 @@ function fixture({ availability = 'available', installResult = true } = {}) {
   const voice = createVoiceController({
     Recognition,
     onCommand: (cmd) => commands.push(cmd),
-    onStatus: (state) => states.push(state),
+    onStatus: (state, message) => {
+      states.push(state)
+      messages.push(message)
+    },
     eligible: () => eligible,
-    setTimer: (fn) => {
+    setTimer: (fn, ms) => {
       timer = fn
+      timeoutMs = ms
       return 1
     },
     clearTimer: () => {},
@@ -50,6 +56,10 @@ function fixture({ availability = 'available', installResult = true } = {}) {
     calls,
     commands,
     states,
+    messages,
+    get timeoutMs() {
+      return timeoutMs
+    },
     get instance() {
       return instance
     },
@@ -150,4 +160,59 @@ test('cancelled setup cannot start listening when download resolves', async () =
   await installing
   assert.equal(f.voice.state, 'setup')
   assert.equal(f.starts, 0)
+})
+
+test('voice eligibility explains every blocked interaction state', () => {
+  const ready = {
+    hidden: false,
+    graphicsReady: true,
+    mode: 'Solo',
+    recording: false,
+    authored: false,
+    hasFrame: true,
+  }
+  assert.equal(voiceBlockReason(ready), '')
+  for (const [override, expected] of [
+    [{ hidden: true }, /Return to this tab/],
+    [{ graphicsReady: false }, /Graphics unavailable/],
+    [{ mode: 'Music' }, /unavailable in Music/],
+    [{ recording: true }, /Stop recording/],
+    [{ authored: true }, /Return to Live controls/],
+    [{ hasFrame: false }, /Show a calibrated hand/],
+  ])
+    assert.match(voiceBlockReason({ ...ready, ...override }), expected)
+})
+
+test('startup deadline is separate from seven seconds of listening', async () => {
+  const f = fixture()
+  await f.voice.check()
+  f.voice.listen()
+  assert.equal(f.timeoutMs, 12000)
+  assert.match(f.messages.at(-1), /Starting local listener/)
+  f.instance.onstart()
+  assert.equal(f.timeoutMs, 7000)
+  assert.match(f.messages.at(-1), /Listening locally/)
+  f.timeout()
+  assert.match(f.messages.at(-1), /No cue heard/)
+  assert.equal(f.instance.aborted, true)
+  f.voice.listen()
+  f.timeout()
+  assert.match(f.messages.at(-1), /Microphone did not start/)
+})
+
+test('voice errors identify permission, missing microphone, missing language and no speech', async () => {
+  const f = fixture()
+  await f.voice.check()
+  for (const [error, message] of [
+    ['not-allowed', /permission denied/],
+    ['audio-capture', /Microphone unavailable/],
+    ['language-not-supported', /Offline English is unavailable/],
+    ['no-speech', /No speech detected/],
+  ]) {
+    f.voice.listen()
+    f.instance.onerror({ error })
+    assert.match(f.messages.at(-1), message)
+    assert.equal(f.instance.aborted, true)
+  }
+  assert.equal(f.commands.length, 0)
 })

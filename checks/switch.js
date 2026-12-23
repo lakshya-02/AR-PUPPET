@@ -7,6 +7,7 @@ const server = await preview({ preview: { port: 0, host: '127.0.0.1' } })
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [
+    '--enable-unsafe-swiftshader',
     '--use-fake-device-for-media-stream',
     ...(fixture ? ['--use-file-for-fake-video-capture=' + resolve(fixture)] : []),
   ],
@@ -24,6 +25,12 @@ try {
       if (audio !== false || window.streams.some((s) => s.active)) window.overlap = true
       const rear = video.deviceId?.exact === 'Rear' || video.facingMode?.exact === 'environment'
       if (window.fail && rear) throw new DOMException('busy', 'NotReadableError')
+      if (window.holdNextCapture) {
+        window.holdNextCapture = false
+        await new Promise((resolve) => {
+          window.resumeCapture = resolve
+        })
+      }
       const stream = await capture({ video: true, audio: false })
       window.streams.push(stream)
       const t = stream.getVideoTracks()[0]
@@ -49,10 +56,26 @@ try {
   assert.ok(await mirrored())
   await p.waitForFunction(() => !document.querySelector('#camera-source').hidden)
   assert.equal(await $('#camera-source').inputValue(), 'Front')
+  await p.evaluate(() => {
+    window.holdNextCapture = true
+  })
   await $('#camera-source').selectOption('Rear')
+  await p.waitForFunction(() => window.resumeCapture)
+  // The old device selector cannot interrupt an unfinished camera transition.
+  assert.equal(await $('#camera-source').isDisabled(), true)
+  assert.equal(
+    await $('#stage').evaluate((stage) => stage.classList.contains('camera-transition')),
+    true,
+  )
+  await p.evaluate(() => window.resumeCapture())
   await p.waitForFunction(() => !document.querySelector('video').classList.contains('mirrored'))
   await $('#camera-source').selectOption('Front')
   await p.waitForFunction(() => document.querySelector('video').classList.contains('mirrored'))
+  await p.waitForFunction(
+    () => !document.querySelector('#stage').classList.contains('camera-transition'),
+  )
+  await $('#flip').waitFor()
+  assert.equal(await $('#camera-source').inputValue(), 'Front')
   const tracked = () =>
     p.waitForFunction(() => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2)
   if (fixture) await tracked()
@@ -71,7 +94,7 @@ try {
   await $('#theme').click()
   await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   assert.equal(await p.evaluate(() => window.streams.length), 4)
-  assert.equal(await $('#character').inputValue(), 'Kathputli')
+  assert.equal(await $('#character').inputValue(), 'Jester')
   assert.equal(await $('#assist').inputValue(), 'Dance')
   assert.equal(await $('#preset').inputValue(), 'Precision Control')
   await $('#flip').click()

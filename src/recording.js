@@ -198,10 +198,19 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
   /** @param {Error} error */
   const fail = (error) => {
     if (settled) return
+    const wasEnding = ending
     ending = settled = true
-    if (recorder.state === 'recording') recorder.stop()
-    release()
-    rejectStop(error)
+    try {
+      if (!wasEnding && recorder.state === 'recording') recorder.stop()
+    } catch {
+      // Preserve the original recording error even if the platform rejects stop.
+    } finally {
+      try {
+        release()
+      } finally {
+        rejectStop(error)
+      }
+    }
   }
   recorder.addEventListener('dataavailable', (event) => {
     if (event.data.size) chunks.push(event.data)
@@ -279,7 +288,11 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
         return stopped
       }
       ending = true
-      recorder.stop()
+      try {
+        recorder.stop()
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error('Could not stop video recording.'))
+      }
       return stopped
     },
     cancel() {

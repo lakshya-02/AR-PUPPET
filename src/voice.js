@@ -16,6 +16,16 @@ export function parseVoiceCommand(text) {
   )
 }
 
+export function voiceBlockReason({ hidden, graphicsReady, recording, mode, hasFrame, authored }) {
+  if (hidden) return 'Return to this tab to use a voice cue.'
+  if (!graphicsReady) return 'Graphics unavailable. Restore the stage before using voice cues.'
+  if (mode === 'Music') return 'Voice cues are unavailable in Music. Choose Solo, Duo or Circus.'
+  if (recording) return 'Stop recording before using a voice cue.'
+  if (authored) return 'Return to Live controls before using a voice cue.'
+  if (!hasFrame) return 'Show a calibrated hand, or stop the camera for manual preview.'
+  return ''
+}
+
 export function createVoiceController({
   Recognition,
   onCommand,
@@ -48,7 +58,7 @@ export function createVoiceController({
     const current = active
     active = null
     if (current) {
-      current.onresult = current.onerror = current.onend = current.onnomatch = null
+      current.onstart = current.onresult = current.onerror = current.onend = current.onnomatch = null
       try {
         current.abort()
       } catch {}
@@ -63,9 +73,16 @@ export function createVoiceController({
     try {
       const availability = await Recognition.available(options)
       if (token !== serial) return
-      if (availability === 'available') show('ready', 'English voice cues ready.')
+      if (availability === 'available')
+        show(
+          'ready',
+          'Offline English ready. Click Voice cue, wait for listening, then say Wave, Bow, Jump or Nod.',
+        )
       else if (availability === 'downloadable' || availability === 'downloading')
-        show('setup', 'Enable offline English to use voice cues. This may download a language pack.')
+        show(
+          'setup',
+          'First enable offline English to download its language pack. Then click Voice cue to listen.',
+        )
       else show('unsupported', 'Offline English is unavailable. Use the gesture buttons.')
     } catch {
       if (token === serial)
@@ -96,8 +113,13 @@ export function createVoiceController({
     }
     function finish(message, action = null) {
       if (!current()) return
-      abort(message)
-      if (action && eligible()) onCommand(action)
+      const allowed = eligible()
+      abort(
+        action && !allowed
+          ? 'Voice cue cancelled because the selected performer is unavailable.'
+          : message,
+      )
+      if (action && allowed) onCommand(action)
     }
     try {
       recognition = new Recognition()
@@ -108,6 +130,12 @@ export function createVoiceController({
       recognition.interimResults = false
       recognition.maxAlternatives = 1
       active = recognition
+      recognition.onstart = () => {
+        if (!current()) return
+        clearTimer(timer)
+        show('listening', 'Listening locally. Say exactly Wave, Bow, Jump or Nod.')
+        timer = setTimer(() => finish('No cue heard. Click Voice cue and try again.'), 7000)
+      }
       recognition.onresult = (event) => {
         if (!current()) return
         const results = event.results
@@ -119,15 +147,25 @@ export function createVoiceController({
         }
       }
       recognition.onnomatch = () => finish('No voice cue matched. Use the gesture buttons.')
-      recognition.onerror = ({ error }) =>
-        finish(
-          error === 'not-allowed' || error === 'service-not-allowed'
-            ? 'Microphone permission denied. Use the gesture buttons.'
-            : 'No usable local voice cue. Use the gesture buttons.',
-        )
+      recognition.onerror = ({ error }) => {
+        const message = {
+          'not-allowed':
+            'Microphone permission denied. Allow microphone in browser site settings or use gesture buttons.',
+          'service-not-allowed':
+            'Local recognition is blocked by browser settings. Use gesture buttons.',
+          'audio-capture': 'Microphone unavailable. Check the selected input device and try again.',
+          'language-not-supported':
+            'Offline English is unavailable. Reload and enable offline English first.',
+          'no-speech': 'No speech detected. Click Voice cue and say one command clearly.',
+        }[error]
+        finish(message || 'No usable local voice cue. Use gesture buttons.')
+      }
       recognition.onend = () => finish('Listening ended. No command was used.')
-      show('listening', 'Listening locally for one cue…')
-      timer = setTimer(() => finish('Voice cue timed out.'), 5000)
+      show('listening', 'Starting local listener. Allow microphone if prompted.')
+      timer = setTimer(
+        () => finish('Microphone did not start. Check browser permission and retry.'),
+        12000,
+      )
       recognition.start()
     } catch {
       // The constructor/assignment can fail before assigning active.

@@ -236,6 +236,27 @@ async function check(type) {
     await $('#expand').click()
     await p.keyboard.press('Escape')
     assert.equal(await $('.expanded').count(), 0)
+    // A touch user must be able to exit expanded clean preview directly.
+    await $('#expand').click()
+    await $('#clean-preview').click()
+    assert.ok(await $('#expand').isVisible())
+    assert.equal(await $('#expand').getAttribute('aria-label'), 'Exit expanded stage')
+    await $('#expand').click()
+    assert.equal(await $('.expanded').count(), 0)
+    assert.ok(await $('#expand').isHidden())
+    // Clean preview must not conceal an actionable error banner.
+    await p.evaluate(() => {
+      const notice = document.querySelector('#notice')
+      notice.textContent = 'Camera permission denied'
+      notice.hidden = false
+    })
+    assert.ok(await $('#notice').isVisible())
+    await p.evaluate(() => {
+      const notice = document.querySelector('#notice')
+      notice.textContent = ''
+      notice.hidden = true
+    })
+    await $('#clean-preview').click()
     const dot = $('.dot').first()
     const x = await dot.evaluate((b) => b.style.left)
     await dot.press('ArrowRight')

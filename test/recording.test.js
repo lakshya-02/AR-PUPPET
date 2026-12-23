@@ -76,7 +76,7 @@ test('compositor leaves a clean stage background when camera frames are unavaila
   ])
 })
 
-function recordingFixture(t) {
+function recordingFixture(t, { stopThrows = false } = {}) {
   const context = { fillRect() {}, drawImage() {} }
   let stops = 0,
     released = 0,
@@ -109,6 +109,7 @@ function recordingFixture(t) {
       starts++
     }
     stop() {
+      if (stopThrows) throw new DOMException('stop failed', 'InvalidStateError')
       this.state = 'inactive'
     }
     complete() {
@@ -169,5 +170,17 @@ test('cancel settles an active recording and releases resources exactly once', a
   recording.cancel()
   finish()
   await rejected
+  assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
+})
+
+test('platform stop exception settles the recording and releases capture exactly once', async (t) => {
+  const { recording, counts } = recordingFixture(t, { stopThrows: true })
+  const active = recording.start()
+  const fail = assert.rejects(active, /stop failed/)
+  recording.capture(100)
+  await assert.rejects(recording.stop(), /stop failed/)
+  await fail
+  recording.cancel()
+  recording.capture(200)
   assert.deepEqual(counts(), { starts: 1, stops: 1, released: 1 })
 })

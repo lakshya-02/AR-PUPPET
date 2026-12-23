@@ -13,7 +13,7 @@ import {
   sequenceDuration,
 } from './animation.js'
 import { createRecording } from './recording.js'
-import { createVoiceController } from './voice.js'
+import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
 const quality = new Quality()
 import { AudioEngine, Guitar } from './music.js'
@@ -189,6 +189,7 @@ for (const player of players)
       if (!session && player.character === 'Guitarist') readGuitar(player, player.target, neutral, time)
     }
     function moveTo(x, y, time) {
+      if (session || player.animation.active) return
       const w = stage.clientWidth,
         h = stage.clientHeight
       const frame = previewFrame(player, w, h)
@@ -438,7 +439,7 @@ function updateAnimationUI() {
   $('#save-sequence').disabled = !sequence.keyframes.length
   for (const actor of players)
     actor.handles.forEach(({ button }) => {
-      button.disabled = !!session || (actor === player && state.active)
+      button.disabled = !!session || actor.animation.active
     })
 }
 function animationStatus(text) {
@@ -789,17 +790,19 @@ function act(p, name, now) {
 for (const b of $('#cues').children) b.onclick = () => act(selected(), b.textContent, performance.now())
 const voiceButton = $('#voice-cue')
 const voiceStatus = $('#voice-status')
+let voiceMessage = 'Checking local voice support.'
+function voiceIneligibleReason() {
+  return voiceBlockReason({
+    hidden: document.hidden,
+    graphicsReady: !!render && !camera.disabled,
+    recording: !!recording,
+    mode,
+    hasFrame: cast.includes(selected()) && !!selected().frame,
+    authored: selected().animation.active,
+  })
+}
 function voiceEligible() {
-  return (
-    !document.hidden &&
-    !!render &&
-    !camera.disabled &&
-    !recording &&
-    mode !== 'Music' &&
-    cast.includes(selected()) &&
-    !!selected().frame &&
-    !selected().animation.active
-  )
+  return !voiceIneligibleReason()
 }
 function updateVoiceUI() {
   if (!voice) return
@@ -813,8 +816,11 @@ function updateVoiceUI() {
     unsupported: 'Voice unavailable',
   }
   if (voiceButton.textContent !== labels[voice.state]) voiceButton.textContent = labels[voice.state]
-  voiceButton.disabled =
-    voice.state !== 'listening' && (!voiceEligible() || !['setup', 'ready'].includes(voice.state))
+  const reason = voiceIneligibleReason()
+  const available = ['setup', 'ready'].includes(voice.state)
+  voiceButton.disabled = voice.state !== 'listening' && (!!reason || !available)
+  const message = available && reason ? reason : voiceMessage
+  if (voiceStatus.textContent !== message) voiceStatus.textContent = message
 }
 const localRecognition = [window.SpeechRecognition, window.webkitSpeechRecognition].find(
   (Type) =>
@@ -827,7 +833,7 @@ voice = createVoiceController({
   Recognition: localRecognition,
   eligible: voiceEligible,
   onStatus: (_state, message) => {
-    voiceStatus.textContent = message
+    voiceMessage = message
     updateVoiceUI()
   },
   onCommand: (name) => {
@@ -886,7 +892,7 @@ function refresh() {
         'aria-label',
         p.name + ' · ' + fingers[i] + ' controls ' + parts[p.mapping[i]] + '. Use arrow keys to move.',
       )
-      button.disabled = !!session || (p === active && p.animation.active)
+      button.disabled = !!session || p.animation.active
       button.hidden = !cast.includes(p) || !$('#showMarkers').checked
       line.style.display = pin.style.display = cast.includes(p) ? '' : 'none'
     })
@@ -1145,8 +1151,9 @@ mirror.oninput = () => {
   refresh()
 }
 cameraSource.onchange = () => {
+  if (cameraSource.disabled || !session?.devices) return
   preferredDeviceId = cameraSource.value
-  if (!session || !preferredDeviceId || preferredDeviceId === session.id) return
+  if (!preferredDeviceId || preferredDeviceId === session.id) return
   const previous = session
   disconnect()
   start(previous, null, preferredDeviceId, previous.side)
@@ -1156,6 +1163,7 @@ $('#panel').onclick = () =>
 function disconnect() {
   voice?.stop()
   if (session && recording) void stopRecording()
+  cameraSource.disabled = true
   flip.hidden = true
   session?.dispose?.()
   session = null
@@ -1176,7 +1184,8 @@ function stop(error) {
   $('#debug').onchange()
   for (const player of players) player.assist = 'Manual'
   calibrate.disabled = true
-  stage.classList.remove('live', 'tracked')
+  stage.classList.remove('live', 'tracked', 'camera-transition')
+  cameraSource.hidden = true
   status.textContent = 'Camera off'
   camera.querySelector('span').textContent = 'Start camera'
   message(error)
@@ -1234,6 +1243,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     return message('Camera access requires HTTPS or localhost and a supported browser.')
   const current = {}
   session = current
+  cameraSource.disabled = true
   clearHands()
   message()
   if (!previous && !recovering && cast.some((p) => p.character === 'Guitarist')) soundOn()
@@ -1243,7 +1253,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     : recovering
       ? 'Restoring camera…'
       : 'Allow camera access'
-  stage.classList.add('live')
+  stage.classList.add('live', 'camera-transition')
   refresh()
   try {
     const result = await openCamera(
@@ -1257,6 +1267,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     if (session !== current) return release(stream)
     Object.assign(current, result)
     preferred = current.side
+    preferredDeviceId = current.id || ''
     mirror.checked = mirrors[preferred]
     refresh()
     video.srcObject = stream
@@ -1265,6 +1276,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     }
     await video.play()
     if (session !== current) return
+    stage.classList.remove('camera-transition')
     status.textContent = 'Loading hand tracker'
     current.dispose = track(
       video,
@@ -1285,6 +1297,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
           )
           cameraSource.value = current.id || ''
           cameraSource.hidden = current.devices.length < 2
+          cameraSource.disabled = current.devices.length < 2
           flip.hidden = !available
           flip.title = current.next === 'user' ? 'Switch to front camera' : 'Switch to rear camera'
           flip.setAttribute('aria-label', flip.title)

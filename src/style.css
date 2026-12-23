@@ -293,12 +293,11 @@ button:disabled:not(.dot) {
 #stage.clean-preview #threads,
 #stage.clean-preview #markers,
 #stage.clean-preview #status,
-#stage.clean-preview #expand,
+#stage.clean-preview:not(.expanded) #expand,
 #stage.clean-preview #flip,
 #stage.clean-preview #hint,
 #stage.clean-preview #note,
 #stage.clean-preview #metrics,
-#stage.clean-preview #notice,
 #stage.clean-preview #shadow {
   visibility: hidden;
 }
@@ -330,6 +329,19 @@ video.mirrored {
 }
 .live video {
   display: block;
+  opacity: 1;
+  transition: opacity 180ms ease-out;
+}
+.live.camera-transition video {
+  opacity: 0;
+}
+.live.clean-preview video {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live video {
+    transition: none;
+  }
 }
 #shadow {
   position: absolute;

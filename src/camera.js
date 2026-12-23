@@ -26,23 +26,25 @@ async function inputs(media) {
 }
 export async function openCamera(side, previous, active, restoreId) {
   const media = navigator.mediaDevices
-  const known = previous?.devices.find((d) => d.deviceId !== previous.id && direction(d) === side)
-  const fallback = previous?.devices.find((d) => d.deviceId !== previous.id && !direction(d))
-  const devices = previous ? previous.devices : await inputs(media)
+  const devices = previous?.devices || (await inputs(media))
+  const known = previous && devices.find((d) => d.deviceId !== previous.id && direction(d) === side)
+  const fallback = previous && devices.find((d) => d.deviceId !== previous.id && !direction(d))
   const preferred = preferredInput(devices)
-  const choices = previous
-    ? [
-        restoreId && { deviceId: { exact: restoreId } },
-        known && { deviceId: { exact: known.deviceId } },
-        { facingMode: { exact: side } },
-        fallback && { deviceId: { exact: fallback.deviceId } },
-      ]
-    : [
-        restoreId && { deviceId: { exact: restoreId } },
-        preferred && { deviceId: { exact: preferred.deviceId } },
-        {},
-        { facingMode: { exact: side } },
-      ]
+  const choices =
+    previous && restoreId
+      ? [{ deviceId: { exact: restoreId } }]
+      : previous
+        ? [
+            known && { deviceId: { exact: known.deviceId } },
+            { facingMode: { exact: side } },
+            fallback && { deviceId: { exact: fallback.deviceId } },
+          ]
+        : [
+            restoreId && { deviceId: { exact: restoreId } },
+            preferred && { deviceId: { exact: preferred.deviceId } },
+            {},
+            { facingMode: { exact: side } },
+          ]
   let failure
   for (const choice of choices.filter(Boolean)) {
     if (!active()) return

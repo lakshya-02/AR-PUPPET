@@ -104,3 +104,64 @@ test('explicit camera selection accepts a device with a different facing directi
     else delete globalThis.navigator
   }
 })
+
+test('camera selection can recover even before the previous device list has populated', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  t.after(() =>
+    original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator,
+  )
+  const track = {
+    label: 'Front',
+    getSettings: () => ({ deviceId: 'front', facingMode: 'user' }),
+    stop() {},
+  }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'front', label: 'Front' }],
+        getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }),
+      },
+    },
+  })
+  const result = await openCamera(
+    'environment',
+    { id: 'rear', side: 'environment' },
+    () => true,
+    'front',
+  )
+  assert.equal(result.id, 'front')
+  assert.equal(result.side, 'user')
+})
+
+test('failed explicit camera selection does not silently select a different device', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  t.after(() =>
+    original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator,
+  )
+  const requests = []
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async ({ video }) => {
+          requests.push(video.deviceId?.exact || video.facingMode?.exact)
+          throw new DOMException('busy', 'NotReadableError')
+        },
+      },
+    },
+  })
+  const previous = {
+    id: 'rear',
+    side: 'environment',
+    devices: [
+      { deviceId: 'front', label: 'Front' },
+      { deviceId: 'other', label: 'Other' },
+    ],
+  }
+  await assert.rejects(
+    openCamera('environment', previous, () => true, 'front'),
+    /busy/,
+  )
+  assert.deepEqual(requests, ['front'])
+})
