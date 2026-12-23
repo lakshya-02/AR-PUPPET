@@ -1,6 +1,12 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { characters, jesterHands, sampleCascade, sampleJesterInteraction } from './performance.js'
+import {
+  characters,
+  jesterHands,
+  sampleCascade,
+  sampleGuitarGesture,
+  sampleJesterInteraction,
+} from './performance.js'
 import { poseRig, solve } from './rig.js'
 import { clamp } from './tracking.js'
 
@@ -522,7 +528,6 @@ export function buildActor(scene, name, parts) {
     dynamics,
     alpha,
     guitar,
-    stroke,
     specialtyTime,
     jesterInteraction,
     jesterLive,
@@ -569,6 +574,7 @@ export function buildActor(scene, name, parts) {
       }
     }
     if (name === 'Guitarist') {
+      const gesture = sampleGuitarGesture(guitar, now)
       const fret = [1.39, 1.22, 1.04, 0.89][['C', 'G', 'Am', 'F'].indexOf(guitar?.chord || 'C')]
       for (const i of [0, 4]) {
         // Let the wrist follow its fingertip in a small playable region while keeping
@@ -577,8 +583,12 @@ export function buildActor(scene, name, parts) {
         const y = clamp(motion[i].y * (i === 0 ? 0.17 : 0.1), -0.17, 0.17)
         const point =
           i === 0
-            ? new V(-0.48 + x, -0.4 + y + (stroke || 0), 1.43)
-            : new V(fret + x, -0.06 + y + 0.2 * (fret - 1.1), 1.35)
+            ? new V(-0.48 + x + gesture.pickX, -0.4 + y + gesture.pickY, 1.43 + gesture.pickZ)
+            : new V(
+                fret + x + gesture.fretX,
+                -0.06 + y + 0.2 * (fret - 1.1) + gesture.fretY,
+                1.35 + gesture.fretZ,
+              )
         point.applyQuaternion(body.quaternion).add(pose.origin)
         pose.limbs[i] = solve(pose.limbs[i].start, point, 0.94, new V(i === 0 ? -1 : 1, -1, 0))
       }

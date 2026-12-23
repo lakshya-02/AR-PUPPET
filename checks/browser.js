@@ -344,7 +344,7 @@ try {
   await drag('mouseMoved', 160, 80)
   await drag('mouseReleased', 160, 90)
   await input.detach()
-  assert.equal(await page.evaluate(() => window.sounded), 6)
+  assert.equal(await page.evaluate(() => window.sounded), 7)
   assert.equal(await $('#chord').inputValue(), 'C')
   await mode('Solo')
   await page.evaluate(() => {
@@ -627,13 +627,17 @@ try {
     window.gestureSamples = 0
     window.gestureKind = 'open'
     window.gestureNotes = 0
+    window.gestureDurations = []
     const createSource = AudioContext.prototype.createBufferSource
     AudioContext.prototype.createBufferSource = function () {
       window.gestureAudio = this
       const source = createSource.call(this)
       const start = source.start
       source.start = function (...args) {
-        if (source.buffer?.getChannelData(0).some((v) => Math.abs(v) > 0.1)) window.gestureNotes++
+        if (source.buffer?.getChannelData(0).some((v) => Math.abs(v) > 0.1)) {
+          window.gestureNotes++
+          window.gestureDurations.push(source.buffer.duration)
+        }
         return start.apply(this, args)
       }
       return source
@@ -845,6 +849,18 @@ try {
   await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, beforeDuo)
   const firstDuo = await gesturePage.evaluate(() => window.gestureNotes)
   await gesturePage.waitForFunction((previous) => window.gestureNotes >= previous + 3, firstDuo)
+  const folkDurations = await gesturePage.evaluate(
+    (previous) => window.gestureDurations.slice(previous),
+    beforeDuo,
+  )
+  assert.ok(
+    folkDurations.length > 3 && folkDurations.every((duration) => duration < 0.6),
+    'Duo starts only distinct folk samples, not 1.8s guitar strings',
+  )
+  assert.ok(
+    new Set(folkDurations.map((duration) => Math.round(duration * 100))).size >= 2,
+    'folk playback includes different instrument sample lengths',
+  )
   // Repeated tracked frames keep one shared tune; muting stops its scheduled notes.
   if (!(await g('#more-tools').evaluate((d) => d.open))) await g('#more-tools > summary').click()
   if (!(await g('#sound').evaluate((d) => d.open))) await g('#sound summary').click()

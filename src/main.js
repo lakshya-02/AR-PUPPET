@@ -26,6 +26,7 @@ import {
   characters,
   createJesterInteraction,
   autoDanceEligible,
+  FolkClock,
   jesterHands,
   perform,
   recognize,
@@ -58,6 +59,7 @@ const camera = $('#camera'),
   notice = $('#notice')
 let session, render, animation, feedback, recording, recordingUrl, sequenceUrl, cleanBeforeRecording
 const audio = new AudioEngine()
+const folkClock = new FolkClock()
 let frames = 0,
   detections = 0,
   physicsMs = 0,
@@ -115,7 +117,7 @@ function defaults(index) {
     animation: new Timeline(character),
     savedAnimations: new Map(),
     assist: 'Manual',
-    autoDanceStarted: null,
+    folkState: null,
     action: '',
     started: -Infinity,
     specialtyStarted: null,
@@ -157,7 +159,7 @@ function clearHands() {
     p.frame = null
     p.guitar.resetInput()
     p.guitar.lastHit = -Infinity
-    p.autoDanceStarted = null
+    p.folkState = null
     p.gesture = p.action = ''
     p.started = -Infinity
     p.specialtyStarted = p.specialtyTime = null
@@ -271,7 +273,7 @@ function prepare(p, w, h, now, beatMs) {
   let { dynamics } = p
   const state = p.animation
   if (state.active && state.sequence.keyframes.length) {
-    p.autoDanceStarted = null
+    p.folkState = null
     p.wasAuthored = true
     p.specialtyStarted = p.specialtyTime = null
     resetJesterInteraction(p.jesterInteraction)
@@ -301,6 +303,7 @@ function prepare(p, w, h, now, beatMs) {
   if (session) {
     p.alpha = hand.neutral ? hand.opacity(now) : 0
     if (!p.alpha) {
+      p.folkState = null
       resetJesterInteraction(p.jesterInteraction)
       if (p.frame) {
         p.frame = null
@@ -382,13 +385,14 @@ function draw(now) {
   const w = stage.clientWidth,
     h = stage.clientHeight
   if (!w || !h) return
+  const beatMs = stageCast.duo ? folkClock.sample(now) : null
   audio.autoBacking(
     !document.hidden &&
       !$('#mute').checked &&
       stageCast.duo &&
       stageCast.cast.every((p) => autoDanceEligible(p, { duo: true, tracked: liveTracked(p, now) })),
+    beatMs,
   )
-  const beatMs = audio.backingBeatMs()
   for (const p of stageCast.cast) prepare(p, w, h, now, beatMs)
   render(w, h, stageCast.cast, $('#warm').checked, quality.performance(now, $('#quality').value))
   recording?.capture(now)
@@ -710,7 +714,7 @@ for (const name in characters) if (releasedCharacter(name)) $('#character').add(
 const autoDanceOption = new Option('Auto dance', 'Auto dance')
 $('#assist').add(autoDanceOption)
 $('#assist').onchange = (e) => {
-  selected().autoDanceStarted = null
+  selected().folkState = null
   selected().assist = e.target.value
   refresh()
 }
@@ -830,7 +834,11 @@ voiceButton.onclick = () => {
 void voice.check()
 $('#sync').onclick = () => {
   const assist = players.every((p) => p.assist === 'Dance') ? 'Manual' : 'Dance'
-  for (const p of players) p.assist = assist
+  if (!session && assist === 'Dance') folkClock.reset()
+  for (const p of players) {
+    p.assist = assist
+    p.folkState = null
+  }
   refresh()
 }
 for (const id of ['warm', 'floor', 'curtains']) $('#' + id).onchange = refresh
@@ -949,8 +957,10 @@ function setMode(name) {
   voice?.stop()
   const { previous, changed, castChanged } = stageCast.switch(name)
   if (changed) {
+    folkClock.reset()
     audio.autoBacking(false)
     for (const p of players) {
+      p.folkState = null
       p.specialtyStarted = p.specialtyTime = null
       resetJesterInteraction(p.jesterInteraction)
     }
@@ -1162,6 +1172,7 @@ function stopAudio() {
   $('#backing').checked = false
 }
 function stop(error) {
+  folkClock.reset()
   if (recording) void stopRecording()
   stopAudio()
   disconnect()
@@ -1334,6 +1345,7 @@ flip.onclick = () => {
 }
 camera.onclick = () => {
   if (session) return stop()
+  folkClock.reset()
   if (stageCast.duo) soundOn()
   start()
 }

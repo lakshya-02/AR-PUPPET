@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Guitar, pluck, AudioEngine } from '../src/music.js'
+import { folkEvents, folkGain, synthFolk } from '../src/folk.js'
 const neutral = Array.from({ length: 5 }, (_, i) => ({ x: i * 0.6, y: 1 }))
 function bend(i, by) {
   const input = neutral.slice()
@@ -120,9 +121,15 @@ test('easy melody accepts every finger and both directions, accumulating small d
   }
   assert.deepEqual(
     heard.map((n) => n.pitches[0]),
-    [60, 64, 67, 64, 62, 67, 71, 67, 69, 64, 60, 64, 65, 69, 65, 60],
+    [60, 64, 67, 69, 67, 71, 74, 71, 69, 72, 76, 72, 69, 65, 62, 60],
   )
   assert.ok(heard.every((n) => n.pitches.length === 1 && n.velocity >= 0.44 && n.velocity <= 0.78))
+  assert.deepEqual(
+    heard.filter((n) => n.bass !== undefined).map((n) => n.bass),
+    [48, 43, 45, 41],
+  )
+  assert.ok(heard[0].duration > heard[1].duration)
+  assert.equal(heard.at(-1).duration, 0.95)
   assert.equal(g.chord, 'F')
 })
 
@@ -272,10 +279,10 @@ test('automatic Duo backing needs an unlocked context, remains phase-aligned, an
   }
   engine.ctx = ctx
   engine.output = {}
-  engine.play = (event, at, destination) => {
-    scheduled.push({ event, at, destination })
-    return true
+  engine.play = () => {
+    throw new Error('Duo auto backing must not use guitar samples')
   }
+  engine.playFolk = (event, at) => scheduled.push({ event, at, destination: engine.backingBus })
   engine.autoBacking(true)
   assert.equal(engine.backingBeatMs(), null)
   assert.equal(scheduled.length, 0, 'must not unlock the audio context automatically')
@@ -284,22 +291,27 @@ test('automatic Duo backing needs an unlocked context, remains phase-aligned, an
   assert.equal(scheduled.length, 0, 'no backing while tracking is ineligible')
   engine.autoBacking(true)
   const timer = engine.timer
-  assert.equal(scheduled.length, 1)
-  assert.equal(scheduled[0].at, 10)
-  assert.equal(scheduled[0].event.velocity, 0.35)
-  assert.equal(scheduled[0].destination, bus)
+  assert.deepEqual(
+    scheduled.map((n) => n.event.kind),
+    ['low', 'high', 'bell', 'reed'],
+  )
+  assert.ok(scheduled.every((n) => n.at === 10 && n.destination === bus))
   engine.autoBacking(true)
   assert.equal(engine.timer, timer, 'repeated tracking updates must not restart the beat')
-  assert.equal(scheduled.length, 1)
-  ctx.currentTime = 10.2
+  assert.equal(scheduled.length, 4)
+  ctx.currentTime = 10.4
   engine.tickBacking()
-  assert.equal(scheduled.at(-1).at, 10.2)
-  assert.equal(scheduled.at(-1).event.velocity, 0.21)
+  assert.equal(scheduled.at(-1).at, 10.4)
+  assert.equal(scheduled.at(-1).event.kind, 'high')
   ctx.currentTime = 11.8
   engine.tickBacking()
   assert.equal(Math.round(engine.backingBeatMs()), 1800)
+  assert.deepEqual(
+    scheduled.slice(5).map((n) => n.event.kind),
+    ['high', 'reed'],
+  )
   assert.ok(
-    scheduled.slice(2).every((n) => n.at >= 11.8),
+    scheduled.slice(5).every((n) => Math.abs(n.at - 11.8) < 1e-6),
     'skip missed notes instead of bursting',
   )
   engine.autoBacking(false)
@@ -331,4 +343,115 @@ test('explicit manual backing survives automatic tracking loss and stops on its 
   engine.backing(false)
   assert.equal(engine.timer, null)
   assert.equal(engine.backingBeatMs(), null)
+})
+
+test('guided phrase accents bass gently and releases notes at their authored musical duration', () => {
+  const engine = new AudioEngine()
+  const gains = [],
+    starts = [],
+    envelopes = []
+  engine.output = {}
+  engine.ctx = {
+    state: 'running',
+    currentTime: 3,
+    sampleRate: 8000,
+    createGain() {
+      const node = {
+        gain: {
+          value: 0,
+          setTargetAtTime(...a) {
+            envelopes.push(a)
+          },
+        },
+        connect() {},
+      }
+      gains.push(node)
+      return node
+    },
+    createBuffer(_channels, size) {
+      const data = new Float32Array(size)
+      return { getChannelData: () => data }
+    },
+    createBufferSource() {
+      return {
+        connect() {},
+        start(when) {
+          starts.push(when)
+        },
+      }
+    },
+  }
+  assert.equal(engine.play({ pitches: [60], bass: 48, velocity: 0.6, duration: 0.68 }, 3), true)
+  assert.deepEqual(starts, [3, 3], 'bass accent shares the melodic onset')
+  assert.equal(gains[1].gain.value, 0.36)
+  assert.equal(envelopes.length, 1)
+  assert.equal(envelopes[0][0], 0)
+  assert.ok(Math.abs(envelopes[0][1] - (3 + 0.68 * 0.65)) < 1e-6)
+  assert.ok(gains[0].gain.value < 0.3)
+})
+
+test('original folk eight-beat phrase has distinct drum-led accents and bounded synthesized audio', () => {
+  const events = Array.from({ length: 24 }, (_, i) => folkEvents(i))
+  assert.deepEqual(folkEvents(24), events[0])
+  for (const index of [0, 12]) {
+    assert.deepEqual(
+      events[index].slice(0, 3).map((e) => e.kind),
+      ['low', 'high', 'bell'],
+    )
+    assert.equal(events[index][0].velocity, 0.82)
+  }
+  const reedNotes = events
+    .flat()
+    .filter((e) => e.kind === 'reed')
+    .map((e) => e.midi)
+  assert.deepEqual(reedNotes, [62, 66, 64, 69, 71, 69, 66, 64, 66, 62, 57, 62])
+  const kinds = new Set(events.flat().map((e) => e.kind))
+  assert.deepEqual([...kinds].sort(), ['bell', 'high', 'low', 'reed'])
+  let seed = 4
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  const rate = 24000,
+    mix = new Float32Array(rate * 5)
+  for (let i = 0; i < 24; i++)
+    for (const event of events[i]) {
+      const samples = synthFolk(event, rate, random)
+      assert.ok(samples.every((v) => Number.isFinite(v) && Math.abs(v) <= 1))
+      assert.ok(samples.some((v) => Math.abs(v) > 0.1))
+      assert.equal(Math.abs(samples[0]), 0)
+      assert.ok(Math.abs(samples.at(-1)) < 0.005)
+      for (let j = 0; j < samples.length; j++) mix[i * 4800 + j] += samples[j] * folkGain(event)
+    }
+  assert.ok(
+    mix.every((v) => Math.abs(v) < 0.85),
+    'mixed phrase has headroom',
+  )
+})
+
+test('automatic folk backing rejoins existing dancer phase after silent time', (t) => {
+  const engine = new AudioEngine()
+  t.after(() => engine.stop())
+  const played = []
+  engine.ctx = {
+    state: 'running',
+    currentTime: 10,
+    createGain: () => ({ connect() {}, disconnect() {} }),
+    async close() {},
+  }
+  engine.output = {}
+  engine.playFolk = (event, when) => played.push({ event, when })
+  engine.autoBacking(true, 2400)
+  assert.equal(Math.round(engine.backingBeatMs()), 2400)
+  assert.deepEqual(
+    played.map((n) => n.event.kind),
+    ['low', 'high', 'bell', 'reed'],
+  )
+  assert.equal(played.at(-1).event.midi, 66, 'joins second half of phrase, not first')
+  engine.autoBacking(false)
+  const prior = played.length
+  assert.equal(engine.backingBeatMs(), null)
+  engine.ctx.currentTime = 13
+  engine.autoBacking(true, 5400)
+  assert.equal(Math.round(engine.backingBeatMs()), 5400)
+  assert.equal(played[prior].event.kind, 'low')
+  assert.equal(played.at(-1).event.midi, 66, 'resumes next aligned subdivision in the new phrase')
+  assert.ok(played.slice(prior).every((n) => Math.abs(n.when - 13) < 1e-6))
 })

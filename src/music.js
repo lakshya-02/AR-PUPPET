@@ -1,4 +1,5 @@
 import { clamp } from './tracking.js'
+import { folkEvents, folkGain, synthFolk } from './folk.js'
 
 export const chords = {
   C: [48, 52, 55, 60, 64],
@@ -7,14 +8,18 @@ export const chords = {
   F: [41, 48, 53, 57, 60, 65],
 }
 export const progression = Object.keys(chords)
-// A repeating four-bar phrase: each group is a chord's own tones, so random
-// gestures change the timing and dynamics, never introduce dissonant pitches.
+// Original call-and-answer phrase in C major: rise toward a high point,
+// then answer downward to the tonic. Movement determines the timing, with
+// short pickups, longer resolutions and a restrained bass on each downbeat.
 const melody = [
-  [60, 64, 67, 64],
-  [62, 67, 71, 67],
-  [69, 64, 60, 64],
-  [65, 69, 65, 60],
+  [60, 64, 67, 69],
+  [67, 71, 74, 71],
+  [69, 72, 76, 72],
+  [69, 65, 62, 60],
 ]
+const bassNotes = [48, 43, 45, 41]
+const holds = [0.68, 0.34, 0.42, 0.72]
+const accents = [0.08, 0, 0.025, 0.06]
 const angleDistance = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 export function noteName(midi) {
   return (
@@ -101,14 +106,20 @@ export class Guitar {
     }
     if (!travel || now - this.lastHit < 125) return
     const bar = Math.floor(this.melodyStep / 4) % melody.length
-    const pitch = melody[bar][this.melodyStep % 4]
+    const beat = this.melodyStep % 4
+    const pitch = melody[bar][beat]
     this.melodyStep = (this.melodyStep + 1) % (melody.length * 4)
     this.chord = progression[bar]
     this.lastHit = now
     this.lastEvent = noteName(pitch)
-    this.velocity = clamp(0.44 + travel * 0.72, 0.44, 0.78)
+    this.velocity = clamp(0.42 + travel * 0.6 + accents[beat], 0.44, 0.78)
     this.hits++
-    return { pitches: [pitch], velocity: this.velocity }
+    return {
+      pitches: [pitch],
+      bass: beat === 0 ? bassNotes[bar] : undefined,
+      duration: bar === melody.length - 1 && beat === 3 ? 0.95 : holds[beat],
+      velocity: this.velocity,
+    }
   }
 
   read(local, neutral, now, orientation) {
@@ -225,19 +236,21 @@ export class AudioEngine {
       },
     }
   }
-  play({ pitches, velocity }, when = this.ctx?.currentTime, destination = this.output) {
+  play({ pitches, velocity, bass, duration }, when = this.ctx?.currentTime, destination = this.output) {
     if (this.ctx?.state !== 'running') {
       // A fresh explicit click may still be unlocking sound while the first
       // gesture arrives. Keep at most its latest note, never auto-resume here.
       if (!this.ctx || this.resuming?.context !== this.ctx) return false
-      this.pendingNote = { event: { pitches, velocity }, at: performance.now() }
+      this.pendingNote = { event: { pitches, velocity, bass, duration }, at: performance.now() }
       return true
     }
     const ctx = this.ctx
     const gain = ctx.createGain()
-    gain.gain.value = (velocity * 0.43) / Math.sqrt(pitches.length)
+    gain.gain.value = (velocity * 0.43) / Math.sqrt(pitches.length + (bass == null ? 0 : 0.25))
+    if (duration) gain.gain.setTargetAtTime?.(0, when + duration * 0.65, duration * 0.18)
     gain.connect(destination)
-    pitches.forEach((midi, i) => {
+    const voices = bass == null ? pitches : [...pitches, bass]
+    voices.forEach((midi, i) => {
       if (!this.buffers.has(midi)) {
         const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.8), ctx.sampleRate)
         pluck(buffer.getChannelData(0), ctx.sampleRate, midi)
@@ -245,8 +258,16 @@ export class AudioEngine {
       }
       const source = ctx.createBufferSource()
       source.buffer = this.buffers.get(midi)
-      source.connect(gain)
-      source.start(when + i * 0.014)
+      if (i === pitches.length) {
+        const accompaniment = ctx.createGain()
+        accompaniment.gain.value = 0.36
+        accompaniment.connect(gain)
+        source.connect(accompaniment)
+        source.start(when)
+      } else {
+        source.connect(gain)
+        source.start(when + i * 0.014)
+      }
     })
     return true
   }
@@ -254,22 +275,25 @@ export class AudioEngine {
     this.manualBacking = !!on
     this.syncBacking()
   }
-  autoBacking(on) {
+  autoBacking(on, beatMs = 0) {
     this.automaticBacking = !!on
-    this.syncBacking()
+    this.syncBacking(beatMs)
   }
   backingBeatMs() {
     if (this.backingStart == null || this.ctx?.state !== 'running') return null
     return Math.max(0, (this.ctx.currentTime - this.backingStart) * 1000)
   }
-  syncBacking() {
+  syncBacking(beatMs = 0) {
     if ((!this.manualBacking && !this.automaticBacking) || this.ctx?.state !== 'running') {
       this.stopBacking()
       return
     }
     if (this.timer) return
-    this.backingStart = this.ctx.currentTime
-    this.backingIndex = 0
+    // Join the dancers' existing monotonic beat after muted/tracking-loss
+    // pauses; never restart the phrase or burst missed percussion events.
+    const offset = this.manualBacking ? 0 : Math.max(0, Number.isFinite(beatMs) ? beatMs : 0) / 1000
+    this.backingStart = this.ctx.currentTime - offset
+    this.backingIndex = Math.ceil(offset / 0.2 - 1e-7)
     this.backingBus = this.ctx.createGain()
     this.backingBus.connect(this.output)
     this.tickBacking()
@@ -280,11 +304,9 @@ export class AudioEngine {
       this.stopBacking()
       return
     }
-    // Three subdivisions per 600ms beat. The original manual tune remains;
-    // the Duo accompaniment is a quieter, original chord-tone folk pattern.
+    // Three subdivisions per 600ms beat; manual accompaniment remains guitar,
+    // while live Duo uses entirely different synthesized folk instruments.
     const manual = [48, 67, 72, 55, 74, 67, 48, 69, 65, 55, 74, 64]
-    const folk = [48, 67, 64, 55, 62, 67, 45, 64, 69, 53, 65, 60]
-    const tune = this.manualBacking ? manual : folk
     const now = this.ctx.currentTime
     const step = 0.2
     // Skip missed subdivisions without drifting the shared dance downbeat.
@@ -292,13 +314,35 @@ export class AudioEngine {
       this.backingIndex = Math.max(this.backingIndex, Math.ceil((now - this.backingStart) / step - 1e-7))
     while (this.backingStart + this.backingIndex * step < now + 0.11) {
       const i = this.backingIndex++
-      const velocity = this.manualBacking ? (i % 3 === 0 ? 0.51 : 0.27) : i % 3 === 0 ? 0.35 : 0.21
-      this.play(
-        { pitches: [tune[i % tune.length]], velocity },
-        this.backingStart + i * step,
-        this.backingBus,
-      )
+      const when = this.backingStart + i * step
+      if (this.manualBacking && !this.automaticBacking) {
+        this.play(
+          { pitches: [manual[i % manual.length]], velocity: i % 3 === 0 ? 0.51 : 0.27 },
+          when,
+          this.backingBus,
+        )
+      } else {
+        for (const event of folkEvents(i)) this.playFolk(event, when)
+      }
     }
+  }
+  playFolk(event, when) {
+    const ctx = this.ctx
+    if (ctx?.state !== 'running' || !this.backingBus) return
+    const key = `folk:${event.kind}:${event.midi || 0}:${event.duration}`
+    if (!this.buffers.has(key)) {
+      const samples = synthFolk(event, ctx.sampleRate)
+      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(samples)
+      this.buffers.set(key, buffer)
+    }
+    const gain = ctx.createGain()
+    gain.gain.value = folkGain(event)
+    gain.connect(this.backingBus)
+    const source = ctx.createBufferSource()
+    source.buffer = this.buffers.get(key)
+    source.connect(gain)
+    source.start(when)
   }
   stopBacking() {
     clearInterval(this.timer)

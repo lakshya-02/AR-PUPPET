@@ -15,6 +15,9 @@ import {
   resetJesterInteraction,
   resetJesterInput,
   sampleCascade,
+  sampleGuitarGesture,
+  sampleFolkDance,
+  FolkClock,
   sampleJesterInteraction,
   sampleRobot,
   updateJesterInteraction,
@@ -423,18 +426,19 @@ test('Duo default auto dance follows each tracked hand independently and keeps o
   b.motion = motion(player())
   perform(a, 700, tracked)
   perform(b, 700, tracked)
-  for (const i of [0, 4]) {
-    assert.ok(Math.abs(a.motion[i].y + b.motion[i].y) < 1e-9, 'complementary shared beat')
-  }
-  assert.ok(a.motion[1].y > 0 !== b.motion[1].y > 0)
+  assert.ok(a.motion[0].y > a.motion[4].y, 'lead lifts left arm')
+  assert.ok(b.motion[4].y > b.motion[0].y, 'partner answers with right arm')
+  assert.ok(a.motion[1].y > a.motion[3].y && b.motion[3].y > b.motion[1].y)
   assert.equal(a.frame.x, 400)
   assert.equal(b.frame.x, 400)
   assert.equal(a.frame.y, 400)
   assert.equal(b.frame.y, 400)
   b.motion = motion(player())
-  assert.equal(perform(b, 800, lost), false)
+  assert.equal(perform(b, 800, lost), true, 'loss holds the last pose before fading')
+  b.motion = motion(player())
+  assert.equal(perform(b, 980, lost), false)
   assert.deepEqual(b.motion, initial)
-  assert.equal(perform(b, 900, tracked), true)
+  assert.equal(perform(b, 1000, tracked), true)
   assert.deepEqual(b.motion, initial, 'reacquisition eases in again')
   a.motion = motion(player())
   assert.equal(perform(a, 900, { duo: false, tracked: true }), false)
@@ -484,7 +488,7 @@ test('Duo folk motion follows the audio downbeat while preserving separate palm 
     p.character = index ? 'Folk Dancer' : 'Kathputli'
     p.index = index
     p.assist = 'Auto dance'
-    p.autoDanceStarted = 0
+    p.folkState = null
     p.frame = hangFrame(source, width, height)
     return p
   })
@@ -492,11 +496,160 @@ test('Duo folk motion follows the audio downbeat while preserving separate palm 
   assert.ok(a.frame.x + 2.8 * a.frame.scale < b.frame.x - 2.8 * b.frame.scale)
   for (const p of cast) {
     const initialFrame = { ...p.frame }
+    perform(p, 0, { duo: true, tracked: true, beatMs: 0 })
+    p.motion = player().motion
     p.motion[0].y = 0.3
     perform(p, 1000 + 200 * p.index, { duo: true, tracked: true, beatMs: 600 })
     assert.deepEqual(p.frame, initialFrame)
     assert.ok(p.frame.scale * 7.5 > height * 0.45)
     assert.ok(p.motion[0].y > 0, 'manual finger input retained over rhythmic motion')
   }
-  assert.ok(a.motion[3].y > 0 && b.motion[1].y > 0, 'common accented beat alternates their steps')
+  assert.ok(
+    a.motion[1].y > a.motion[3].y && b.motion[3].y > b.motion[1].y,
+    'common beat alternates their steps',
+  )
+})
+
+test('guitar note animates a single alternating pick and fret press then returns to the instrument', () => {
+  const guitar = { chord: 'C', lastEvent: 'C4', lastHit: 100, velocity: 0.8, hits: 1 }
+  const start = sampleGuitarGesture(guitar, 100)
+  const peak = sampleGuitarGesture(guitar, 150)
+  assert.ok(peak.pickY < -0.2 && peak.pickZ < 0 && peak.fretZ < 0)
+  assert.ok(sampleGuitarGesture({ ...guitar, hits: 2 }, 150).pickY > 0.2)
+  assert.ok(sampleGuitarGesture({ ...guitar, lastEvent: 'C' }, 150).pickY < peak.pickY)
+  assert.deepEqual(sampleGuitarGesture(guitar, 265), start)
+  for (let t = 101; t < 265; t++) {
+    const prev = sampleGuitarGesture(guitar, t - 1)
+    const next = sampleGuitarGesture(guitar, t)
+    assert.ok(Math.abs(next.pickY - prev.pickY) < 0.009)
+    assert.ok(next.pickY <= 0, 'return never creates an unintended second strum')
+  }
+  assert.ok(Math.abs(sampleGuitarGesture(guitar, 225).pickY) < 0.08, 'near settled at next normal note')
+  const scene = new Scene()
+  const actor = buildActor(scene, 'Guitarist')
+  const p = player()
+  p.guitar = guitar
+  p.now = 100
+  actor.update(p)
+  const wrists = () => [
+    actor.root.children.at(-11).position.clone(),
+    actor.root.children.at(-2).position.clone(),
+  ]
+  const rest = wrists()
+  p.now = 150
+  actor.update(p)
+  const moving = wrists()
+  assert.ok(moving[0].distanceTo(rest[0]) > 0.13)
+  assert.ok(moving[1].distanceTo(rest[1]) > 0.045)
+  assert.ok(moving[0].distanceTo(rest[0]) < 0.4)
+  assert.ok(moving[1].distanceTo(rest[1]) < 0.2)
+  p.now = 265
+  actor.update(p)
+  wrists().forEach((w, i) => assert.ok(w.distanceTo(rest[i]) < 1e-9))
+  actor.dispose()
+})
+
+test('eight-count folk phrase is intentional, mirrored in stage space, continuous and bounded', () => {
+  const cycle = 8 * 600
+  for (const character of ['Kathputli', 'Folk Dancer']) {
+    const poses = Array.from({ length: 8 }, (_, i) => sampleFolkDance(i * 600, character))
+    assert.equal(new Set(poses.map((p) => JSON.stringify(p.limbs))).size, 8)
+    assert.deepEqual(sampleFolkDance(cycle, character), poses[0])
+    assert.ok(poses[1].limbs[0][1] > 0.4, 'raised arm at count two')
+    assert.ok(poses[2].limbs[0][1] > 0.3 && poses[2].limbs[4][1] > 0.3, 'paired raised-arm accent')
+    assert.ok(
+      poses[7].limbs.every(([, y]) => y <= 0.1),
+      'resolved count eight',
+    )
+    let previous = sampleFolkDance(0, character)
+    for (let t = 1; t <= cycle; t += 5) {
+      const p = sampleFolkDance(t, character)
+      p.limbs.forEach(([x, y], i) => {
+        assert.ok(Math.hypot(x - previous.limbs[i][0], y - previous.limbs[i][1]) < 0.015)
+      })
+      const rig = poseRig(
+        p.limbs.map(([x, y]) => ({ x, y })),
+        false,
+        p,
+        true,
+      )
+      for (const i of [0, 1, 3, 4]) {
+        const { start, joint, end } = rig.limbs[i]
+        const length = i === 0 || i === 4 ? 0.94 : 0.97
+        assert.ok(Math.abs(start.distanceTo(joint) - length) < 1e-8)
+        assert.ok(Math.abs(end.distanceTo(joint) - length) < 1e-8)
+      }
+      previous = p
+    }
+    const stage = (p, side) => (side === 1 ? p.limbs : [...p.limbs].reverse().map(([x, y]) => [-x, y]))
+    for (const [leftSide, rightSide] of [
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+      [-1, -1],
+    ]) {
+      const a = stage(sampleFolkDance(600, character, 0, leftSide), leftSide)
+      const b = stage(sampleFolkDance(600, character, 1, rightSide), rightSide)
+      assert.ok(a[0][1] > a[4][1] && b[4][1] > b[0][1])
+      assert.ok(a[1][1] > a[3][1] && b[3][1] > b[1][1])
+    }
+  }
+  assert.notDeepEqual(sampleFolkDance(600, 'Kathputli'), sampleFolkDance(600, 'Folk Dancer'))
+})
+
+test('folk dance holds distinct silhouettes after the accent and keeps monotonic phase during silence', () => {
+  const clock = new FolkClock()
+  assert.equal(clock.sample(9123), 0)
+  assert.equal(clock.sample(10023), 900)
+  assert.equal(clock.sample(10457), 1334)
+  assert.equal(clock.sample(10450), 1334)
+  assert.equal(clock.sample(11123), 2000)
+  clock.reset()
+  assert.equal(clock.sample(12000), 0)
+  const posed = sampleFolkDance(450, 'Kathputli')
+  const held = sampleFolkDance(540, 'Kathputli')
+  assert.deepEqual(posed.limbs, held.limbs)
+  assert.deepEqual(posed.bob, held.bob)
+  assert.ok(sampleFolkDance(126, 'Kathputli').bob > sampleFolkDance(0, 'Kathputli').bob)
+})
+
+test('Duo loss holds and eases a visible pose with no snap while the healthy partner keeps its beat', () => {
+  const scene = new Scene()
+  const actor = buildActor(scene, 'Kathputli')
+  const a = player()
+  a.character = 'Kathputli'
+  a.assist = 'Auto dance'
+  a.index = 0
+  a.preview = false
+  a.frame = { x: 330, y: 180, scale: 42, side: -1, angle: 0 }
+  const peer = player()
+  peer.character = 'Folk Dancer'
+  peer.assist = 'Auto dance'
+  peer.index = 1
+  peer.frame = { ...a.frame, x: 800, side: 1 }
+  const sample = (p, now, tracked) => {
+    p.motion = player().motion
+    p.dynamics = player().dynamics
+    perform(p, now, { duo: true, tracked, beatMs: now })
+  }
+  let previous
+  let maxStep = 0
+  for (let now = 0; now <= 1400; now += 10) {
+    const tracked = now < 610 || (now >= 700 && now < 1000) || now >= 1200
+    sample(a, now, tracked)
+    sample(peer, now, true)
+    const ends = actor.update(a).map((v) => v.clone())
+    if (previous && now >= 610) {
+      maxStep = Math.max(maxStep, ...ends.map((v, i) => v.distanceTo(previous[i])))
+    }
+    const expected = sampleFolkDance(now, 'Folk Dancer', 1, 1)
+    if (now >= 220)
+      assert.ok(
+        Math.abs(peer.dynamics.sway - expected.sway) < 1e-9,
+        'healthy peer maintains phrase during silence',
+      )
+    previous = ends
+  }
+  assert.ok(maxStep < 13, '10ms dropout/recovery displacement should remain small, got ' + maxStep)
+  actor.dispose()
 })

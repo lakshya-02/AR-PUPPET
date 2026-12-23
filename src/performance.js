@@ -220,14 +220,212 @@ export function autoDanceEligible(player, context) {
   )
 }
 
+// One visible picking stroke per note, no second oscillation on the return.
+// The note's attack is fast, and release eases back to the instrument.
+export function sampleGuitarGesture(guitar, now) {
+  const elapsed = now - guitar?.lastHit
+  const idle = { pickX: 0, pickY: 0, pickZ: 0, fretX: 0, fretY: 0, fretZ: 0 }
+  if (!(elapsed > 0 && elapsed < 165)) return idle
+  const ease = (t) => t * t * (3 - 2 * t)
+  const accent = clamp(guitar.velocity || 0.5, 0, 1)
+  const full = guitar.lastEvent === guitar.chord
+  const peak = elapsed < 50 ? ease(elapsed / 50) : 1 - ease((elapsed - 50) / 115)
+  const direction = full || (guitar.hits || 0) & 1 ? -1 : 1
+  const amount = peak * (0.55 + 0.45 * accent)
+  return {
+    pickX: 0.085 * amount,
+    pickY: direction * (full ? 0.34 : 0.25) * amount,
+    pickZ: -0.095 * amount,
+    fretX: (full ? 0.085 : 0.045) * amount,
+    fretY: 0.055 * amount,
+    fretZ: -0.07 * amount,
+  }
+}
+
+// One monotonic visual phrase clock survives temporary silent periods.
+export class FolkClock {
+  origin = null
+  elapsed = 0
+  reset() {
+    this.origin = null
+    this.elapsed = 0
+  }
+  sample(now) {
+    this.origin ??= now
+    this.elapsed = Math.max(this.elapsed, now - this.origin)
+    return this.elapsed
+  }
+}
+
+// Eight-beat folk-inspired phrase: open arms, raised diagonal, step and
+// salute, then mirror the phrase. Pose targets are in calibrated doll units,
+// so the same routine works for either hand and aspect ratio.
+const folkPoses = [
+  {
+    limbs: [
+      [-0.12, 0.14],
+      [-0.16, 0.22],
+      [-0.11, 0],
+      [0.08, 0.03],
+      [0.12, 0.14],
+    ],
+    sway: -0.1,
+    bob: 0.1,
+    nod: 0,
+  },
+  {
+    limbs: [
+      [0.32, 0.53],
+      [-0.1, 0.32],
+      [-0.2, 0.02],
+      [0.07, 0],
+      [0.04, 0.12],
+    ],
+    sway: -0.13,
+    bob: 0.1,
+    nod: -0.07,
+  },
+  {
+    limbs: [
+      [0.22, 0.42],
+      [0.08, 0.12],
+      [0.13, 0.05],
+      [0.06, 0.27],
+      [-0.28, 0.44],
+    ],
+    sway: 0.08,
+    bob: 0.14,
+    nod: 0.04,
+  },
+  {
+    limbs: [
+      [0.06, 0.22],
+      [0, 0.02],
+      [0.09, -0.05],
+      [-0.07, 0.04],
+      [-0.33, 0.53],
+    ],
+    sway: 0.11,
+    bob: 0.02,
+    nod: 0.13,
+  },
+]
+function folkPose(index, reflected) {
+  const p =
+    index === 7
+      ? {
+          limbs: [
+            [-0.06, 0.06],
+            [0, 0],
+            [0, 0],
+            [0, 0],
+            [0.06, 0.06],
+          ],
+          sway: 0,
+          bob: 0,
+          nod: 0.08,
+        }
+      : folkPoses[index % 4]
+  const flip = reflected !== index >= 4
+  if (!flip) return p
+  return {
+    limbs: [...p.limbs].reverse().map(([x, y]) => [-x, y]),
+    sway: -p.sway,
+    bob: p.bob,
+    nod: p.nod,
+  }
+}
+export function sampleFolkDance(beatMs, character, index = 0, side = 1) {
+  const step = (((beatMs / 600) % 8) + 8) % 8
+  const i = Math.floor(step)
+  // A smooth, slightly held pose on each musical accent.
+  const withinBeat = step - i
+  const u = clamp(withinBeat / 0.68, 0, 1)
+  const accent = 0.033 * Math.sin(Math.PI * clamp(withinBeat / 0.42, 0, 1)) ** 2
+  const t = u * u * (3 - 2 * u)
+  const reflected = (index === 1) !== side < 0
+  const a = folkPose(i, reflected)
+  const b = folkPose((i + 1) % 8, reflected)
+  const mix = (x, y) => x + (y - x) * t
+  const dancer = character === 'Folk Dancer'
+  const amplitude = dancer ? 1 : 0.86
+  return {
+    limbs: a.limbs.map(([x, y], j) => [
+      mix(x, b.limbs[j][0]) * amplitude,
+      mix(y, b.limbs[j][1]) * amplitude,
+    ]),
+    sway: mix(a.sway, b.sway) * (dancer ? 1 : 0.92),
+    bob: mix(a.bob, b.bob) * (dancer ? 1 : 0.72) + accent,
+    nod: mix(a.nod, b.nod) * (dancer ? 0.7 : 1),
+  }
+}
+
+function blendFolkPose(from, to, t) {
+  const mix = (a, b) => a + (b - a) * t
+  return {
+    limbs: from.limbs.map(([x, y], i) => [mix(x, to.limbs[i][0]), mix(y, to.limbs[i][1])]),
+    sway: mix(from.sway, to.sway),
+    bob: mix(from.bob, to.bob),
+    nod: mix(from.nod, to.nod),
+  }
+}
+
+function folkTransition(player, wanted, context, now) {
+  // Only tracking loss fades the dance while keeping its last pose. Explicit
+  // manual/mode/animation transitions clear it, rather than leaking an act.
+  const allowed =
+    context.duo &&
+    ['Auto dance', 'Dance'].includes(player.assist) &&
+    ['Kathputli', 'Folk Dancer'].includes(player.character) &&
+    !player.animation?.active
+  if (!allowed) {
+    player.folkState = null
+    return null
+  }
+  let state = player.folkState
+  if (!state && !wanted) return null
+  if (!state) {
+    state = player.folkState = { wanted, start: now, fromGain: 0, gain: 0, pose: null, fromPose: null }
+  } else if (state.wanted !== wanted) {
+    state.wanted = wanted
+    state.start = now
+    state.fromGain = state.gain
+    state.fromPose = state.pose
+  }
+  const elapsed = Math.max(0, now - state.start)
+  const u = clamp(elapsed / (wanted ? 220 : 180), 0, 1)
+  const t = u * u * (3 - 2 * u)
+  state.gain = state.fromGain + ((wanted ? 1 : 0) - state.fromGain) * t
+  if (wanted) {
+    const target = sampleFolkDance(
+      context.beatMs ?? now,
+      player.character,
+      player.index,
+      player.frame.side,
+    )
+    state.pose = state.fromPose && u < 1 ? blendFolkPose(state.fromPose, target, t) : target
+  }
+  if (!wanted && (!state.pose || u >= 1)) {
+    player.folkState = null
+    return null
+  }
+  return state
+}
+
 export function perform(player, now, context = { duo: false, tracked: false, beatMs: null }) {
   const { motion: m, dynamics: d, frame, action } = player
   const elapsed = player.specialtyStarted == null ? null : Math.max(0, now - player.specialtyStarted)
   player.specialtyTime = elapsed
   const specialty = elapsed !== null && ['Jester', 'Robot'].includes(player.character)
   const autoDance = !specialty && autoDanceEligible(player, context)
-  if (autoDance) player.autoDanceStarted ??= now
-  else player.autoDanceStarted = null
+  const folkDance =
+    autoDance ||
+    (!specialty &&
+      context.duo &&
+      player.assist === 'Dance' &&
+      ['Kathputli', 'Folk Dancer'].includes(player.character) &&
+      !player.animation?.active)
+  const folkMotion = folkTransition(player, folkDance, context, now)
   const assist = specialty
     ? 'Manual'
     : player.assist === 'Auto dance'
@@ -235,29 +433,22 @@ export function perform(player, now, context = { duo: false, tracked: false, bea
         ? 'Dance'
         : 'Manual'
       : player.assist
-  const strength = autoDance ? clamp((now - player.autoDanceStarted) / 220, 0, 1) : 1
+  const strength = folkMotion?.gain ?? 1
   const phase = (now * Math.PI) / 300
   const beat = Math.sin(phase)
   const bounce = Math.abs(beat)
   d.nod = 0
-  if (autoDance) {
-    // Two beats for a gentle left-right circle: both actors share the audio
-    // clock, facing opposite movements without orbiting away from the hand.
-    const folkPhase = ((context.beatMs ?? now) * Math.PI) / 600 + (player.index || 0) * Math.PI
-    const step = Math.cos(folkPhase) * strength
-    const swing = Math.sin(folkPhase) * strength
-    d.sway += swing * 0.12
-    d.bob += Math.abs(step) * 0.1
-    d.nod = swing * 0.08
-    m[0].x += swing * 0.16
-    m[4].x += swing * 0.16
-    m[0].y += step * 0.19
-    m[4].y -= step * 0.19
-    m[1].y += Math.max(0, step) * 0.24
-    m[3].y += Math.max(0, -step) * 0.24
-    m[1].x += swing * 0.11
-    m[3].x -= swing * 0.11
-    m[2].x += swing * 0.09
+  if (folkMotion) {
+    const folk = folkMotion.pose
+    // Ease live finger influence down only during this intentional act.
+    // It stays responsive without disrupting the recognizable choreography.
+    for (let i = 0; i < 5; i++) {
+      m[i].x = m[i].x * (1 - 0.68 * strength) + folk.limbs[i][0] * strength
+      m[i].y = m[i].y * (1 - 0.68 * strength) + folk.limbs[i][1] * strength
+    }
+    d.sway += folk.sway * strength
+    d.bob += folk.bob * strength
+    d.nod = folk.nod * strength
   } else if (assist === 'Dance') {
     d.sway += beat * 0.15
     d.bob += bounce * 0.17
@@ -266,7 +457,7 @@ export function perform(player, now, context = { duo: false, tracked: false, bea
     m[4].y -= 0.23 * beat
     m[2].x += beat * 0.16
   }
-  if (!autoDance && (assist === 'Walk' || assist === 'Dance')) {
+  if (!folkMotion && (assist === 'Walk' || assist === 'Dance')) {
     m[1].y += 0.38 * Math.max(0, beat)
     m[3].y += 0.38 * Math.max(0, -beat)
     m[1].x += Math.cos(phase) * 0.17
@@ -311,7 +502,7 @@ export function perform(player, now, context = { duo: false, tracked: false, bea
       d.nod += blend * servo[2][0] * 0.4
     }
   }
-  return specialty || !!player.action || assist !== 'Manual'
+  return specialty || !!player.action || !!folkMotion || assist !== 'Manual'
 }
 
 // The cascade runs in torso-local coordinates. One release every beat, each
