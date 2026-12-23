@@ -336,7 +336,13 @@ function folkPose(index, reflected) {
     nod: p.nod,
   }
 }
-export function sampleFolkDance(beatMs, character, index = 0, side = 1) {
+// Widen the existing pose accents on a roomy stage, not the actor's anchor.
+// Compact portrait or short landscape stages keep the proven smaller motion.
+export function folkExpression(width = 0, height = 0) {
+  const room = clamp(Math.min((width - 500) / 200, (height - 320) / 120), 0, 1)
+  return room * room * (3 - 2 * room)
+}
+export function sampleFolkDance(beatMs, character, index = 0, side = 1, expression = 0) {
   const step = (((beatMs / folkBeatMs) % 8) + 8) % 8
   const i = Math.floor(step)
   // A smooth, slightly held pose on each musical accent.
@@ -350,13 +356,17 @@ export function sampleFolkDance(beatMs, character, index = 0, side = 1) {
   const mix = (x, y) => x + (y - x) * t
   const dancer = character === 'Folk Dancer'
   const amplitude = dancer ? 1 : 0.86
+  const space = clamp(expression, 0, 1)
   return {
-    limbs: a.limbs.map(([x, y], j) => [
-      mix(x, b.limbs[j][0]) * amplitude,
-      mix(y, b.limbs[j][1]) * amplitude,
-    ]),
-    sway: mix(a.sway, b.sway) * (dancer ? 1 : 0.92),
-    bob: mix(a.bob, b.bob) * (dancer ? 1 : 0.72) + accent,
+    limbs: a.limbs.map(([x, y], j) => {
+      const extra = j === 0 || j === 4 ? 0.18 : j === 2 ? 0.08 : 0.12
+      return [
+        mix(x, b.limbs[j][0]) * amplitude * (1 + extra * space),
+        mix(y, b.limbs[j][1]) * amplitude * (1 + extra * space),
+      ]
+    }),
+    sway: mix(a.sway, b.sway) * (dancer ? 1 : 0.92) * (1 + 0.1 * space),
+    bob: mix(a.bob, b.bob) * (dancer ? 1 : 0.72) * (1 + 0.08 * space) + accent,
     nod: mix(a.nod, b.nod) * (dancer ? 0.7 : 1),
   }
 }
@@ -403,6 +413,7 @@ function folkTransition(player, wanted, context, now) {
       player.character,
       player.index,
       player.frame.side,
+      folkExpression(context.stageWidth, context.stageHeight),
     )
     state.pose = state.fromPose && u < 1 ? blendFolkPose(state.fromPose, target, t) : target
   }

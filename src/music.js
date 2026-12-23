@@ -8,17 +8,41 @@ export const chords = {
   F: [41, 48, 53, 57, 60, 65],
 }
 export const progression = Object.keys(chords)
-// Original call-and-answer phrase in C major: rise toward a high point,
-// then answer downward to the tonic. Movement determines the timing, with
-// short pickups, longer resolutions and a restrained bass on each downbeat.
-const melody = [
-  [60, 64, 67, 69],
-  [67, 71, 74, 71],
-  [69, 72, 76, 72],
-  [69, 65, 62, 60],
+// Five roles share a four-beat harmonic phrase, so arbitrary fingers still
+// belong to the same key. Thumb is the bass, index brushes a chord, and the
+// three remaining fingers pick increasingly high strings. Alternating chord
+// tones add a melodic answer without requiring the player to learn chords.
+const fingerPhrases = [
+  [
+    [48, 55],
+    [55, 60, 64],
+    [60, 64],
+    [67, 69],
+    [72, 76],
+  ],
+  [
+    [43, 50],
+    [55, 59, 62],
+    [59, 62],
+    [67, 71],
+    [74, 76],
+  ],
+  [
+    [45, 52],
+    [57, 60, 64],
+    [60, 64],
+    [67, 69],
+    [72, 76],
+  ],
+  [
+    [41, 48],
+    [53, 57, 60],
+    [60, 65],
+    [69, 67],
+    [72, 77],
+  ],
 ]
-const bassNotes = [48, 43, 45, 41]
-const holds = [0.68, 0.34, 0.42, 0.72]
+const holds = [0.76, 0.39, 0.43, 0.55, 0.67]
 const accents = [0.08, 0, 0.025, 0.06]
 const angleDistance = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 export function noteName(midi) {
@@ -76,12 +100,12 @@ export class Guitar {
     )
     const input = this.melodyInput
     if (!input || now < input.time || now - input.time > 450) {
-      this.melodyInput = { anchors: snapshot(), angles, time: now }
+      this.melodyInput = { anchors: snapshot(), angles, time: now, struck: [] }
       return
     }
     input.time = now
     const threshold = 0.12 / this.sensitivity
-    let travel = 0
+    const moved = []
     for (let i = 0; i < local.length; i++) {
       const point = local[i],
         anchor = input.anchors[i]
@@ -90,9 +114,10 @@ export class Guitar {
         // Rebase on every meaningful excursion, even during debounce. A held
         // pose cannot become a delayed note when the shared cooldown expires.
         input.anchors[i] = { x: point.x, y: point.y }
-        travel = Math.max(travel, distance)
+        moved.push({ finger: i, travel: distance })
       }
     }
+    let rotation = 0
     for (let i = 0; i < angles.length; i++) {
       if (angles[i] === null || input.angles[i] === null) {
         input.angles[i] = angles[i]
@@ -101,23 +126,45 @@ export class Guitar {
       const delta = angleDistance(angles[i], input.angles[i])
       if (delta >= 0.24 / this.sensitivity) {
         input.angles[i] = angles[i]
-        travel = Math.max(travel, delta * 0.5)
+        rotation = Math.max(rotation, delta * 0.5)
       }
     }
-    if (!travel || now - this.lastHit < 125) return
-    const bar = Math.floor(this.melodyStep / 4) % melody.length
+    // Whole-hand turns are a gentle chord accent only if no individual
+    // finger moved. A common event window limits polyphony, while each
+    // finger has its own cooldown so alternating fingers feel responsive.
+    if (!moved.length && rotation) moved.push({ finger: 1, travel: rotation })
+    if (now - this.lastHit < 85) return
+    const selected = moved
+      .filter(({ finger }) => now - (input.struck[finger] ?? -Infinity) >= 125)
+      .sort((a, b) => b.travel - a.travel || a.finger - b.finger)
+      .slice(0, 2)
+    if (!selected.length) return
+    const bar = Math.floor(this.melodyStep / 4) % fingerPhrases.length
     const beat = this.melodyStep % 4
-    const pitch = melody[bar][beat]
-    this.melodyStep = (this.melodyStep + 1) % (melody.length * 4)
+    const phrase = fingerPhrases[bar]
+    const pitches = []
+    let travel = 0
+    let duration = 0
+    for (const { finger, travel: distance } of selected) {
+      input.struck[finger] = now
+      const notes = phrase[finger]
+      pitches.push(...(finger === 1 ? notes : [notes[beat % notes.length]]))
+      travel = Math.max(travel, distance)
+      duration = Math.max(duration, holds[finger])
+    }
+    const fingers = selected.map(({ finger }) => finger)
+    this.melodyStep = (this.melodyStep + 1) % (fingerPhrases.length * 4)
     this.chord = progression[bar]
     this.lastHit = now
-    this.lastEvent = noteName(pitch)
-    this.velocity = clamp(0.42 + travel * 0.6 + accents[beat], 0.44, 0.78)
+    this.lastFingers = fingers
+    this.lastEvent = fingers.includes(1) ? this.chord : noteName(pitches[0])
+    this.velocity = clamp(0.44 + travel * 0.55 + accents[beat], 0.44, 0.76)
     this.hits++
     return {
-      pitches: [pitch],
-      bass: beat === 0 ? bassNotes[bar] : undefined,
-      duration: bar === melody.length - 1 && beat === 3 ? 0.95 : holds[beat],
+      pitches: [...new Set(pitches)],
+      fingers,
+      bass: beat === 0 && !fingers.includes(0) ? phrase[0][0] : undefined,
+      duration,
       velocity: this.velocity,
     }
   }

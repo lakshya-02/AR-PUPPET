@@ -306,7 +306,8 @@ main section:not(.poster) {
   font-size: 17px;
   letter-spacing: -0.025em;
 }
-.mode-upcoming {
+.mode-upcoming,
+.mode-device {
   margin-left: 6px;
   color: var(--muted);
   font-size: 12px;

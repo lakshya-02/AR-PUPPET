@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { StageCast, releasedCharacter, soloCharacter } from '../src/stage-cast.js'
+import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from '../src/stage-cast.js'
 
 function create() {
   const players = [0, 1].map((index) => ({
@@ -109,4 +109,36 @@ test('old character names cannot change a fixed released performer', () => {
   stage.choose(1)
   assert.equal(stage.allowsCharacter('Kathputli'), false)
   assert.equal(stage.allowsCharacter('Folk Dancer'), true)
+})
+
+test('physical coarse phone profile keeps Music default and forbids Duo on rotation', () => {
+  for (const [width, height, coarse, expected] of [
+    [390, 844, true, true],
+    [844, 390, true, true],
+    [768, 1024, true, false],
+    [1366, 768, false, false],
+    [390, 844, false, false],
+    [600, 900, true, true],
+  ]) {
+    assert.equal(phoneProfile(width, height, coarse), expected)
+  }
+  const { players } = create()
+  const phone = new StageCast(players, true)
+  assert.equal(phone.mode, 'Music')
+  assert.equal(phone.selected.character, 'Guitarist')
+  assert.equal(phone.allowsMode('Duo'), false)
+  assert.throws(() => phone.switch('Duo'), /tablet and desktop/)
+  assert.equal(phone.mode, 'Music')
+  phone.switch('Solo')
+  assert.equal(phone.setPhone(true), null)
+  assert.equal(phone.mode, 'Solo')
+  phone.reset()
+  assert.equal(phone.mode, 'Music')
+  phone.setPhone(false)
+  phone.switch('Duo')
+  assert.equal(phone.cast.length, 2)
+  const transition = phone.setPhone(true)
+  assert.deepEqual(transition, { previous: 'Duo', changed: true, castChanged: true })
+  assert.equal(phone.cast.length, 1)
+  assert.equal(phone.selected.character, 'Guitarist')
 })

@@ -119,17 +119,23 @@ test('easy melody accepts every finger and both directions, accumulating small d
       if (note) heard.push(note)
     }
   }
+  assert.equal(heard.length, 16)
+  assert.deepEqual(
+    heard.map((n) => n.fingers[0]),
+    Array.from({ length: 16 }, (_, i) => i % 5),
+  )
   assert.deepEqual(
     heard.map((n) => n.pitches[0]),
-    [60, 64, 67, 69, 67, 71, 74, 71, 69, 72, 76, 72, 69, 65, 62, 60],
+    [48, 55, 60, 69, 74, 50, 55, 62, 67, 76, 45, 57, 60, 67, 72, 48],
   )
-  assert.ok(heard.every((n) => n.pitches.length === 1 && n.velocity >= 0.44 && n.velocity <= 0.78))
+  assert.ok(heard.every((n) => n.velocity >= 0.44 && n.velocity <= 0.76))
+  assert.ok(heard.filter((n) => n.fingers[0] === 1).every((n) => n.pitches.length === 3))
+  assert.ok(heard.filter((n) => n.fingers[0] !== 1).every((n) => n.pitches.length === 1))
   assert.deepEqual(
     heard.filter((n) => n.bass !== undefined).map((n) => n.bass),
-    [48, 43, 45, 41],
+    [43, 45, 41],
   )
   assert.ok(heard[0].duration > heard[1].duration)
-  assert.equal(heard.at(-1).duration, 0.95)
   assert.equal(g.chord, 'F')
 })
 
@@ -140,12 +146,13 @@ test('easy melody ignores jitter, simultaneous duplicates, held positions and id
   for (let t = 20; t <= 200; t += 20)
     assert.equal(g.read(move(2, 0.02 * Math.sin(t), 0.035), neutral, t), undefined)
   const first = g.read(move(0, 0.16, 0), neutral, 220)
-  assert.deepEqual(first.pitches, [60])
+  assert.deepEqual(first.pitches, [48])
   const all = neutral.map((p) => ({ x: p.x + 0.25, y: p.y - 0.2 }))
   assert.equal(g.read(all, neutral, 240), undefined, 'global cooldown discards duplicate movements')
   for (let t = 260; t <= 600; t += 20) assert.equal(g.read(all, neutral, t), undefined)
   const reversal = g.read(neutral, neutral, 620)
-  assert.deepEqual(reversal.pitches, [64])
+  assert.equal(reversal.fingers.length, 2)
+  assert.ok(reversal.pitches.length <= 4)
   assert.equal(
     g.read(all, neutral, 1300),
     undefined,
@@ -155,6 +162,34 @@ test('easy melody ignores jitter, simultaneous duplicates, held positions and id
   g.resetInput()
   assert.equal(g.read(neutral, neutral, 1380), undefined)
   assert.equal(g.hits, 2)
+})
+
+test('all five fingers have distinct audible roles and alternating picks need not wait for the same finger', () => {
+  const roles = []
+  for (let i = 0; i < 5; i++) {
+    const g = new Guitar()
+    g.read(neutral, neutral, 0)
+    const n = g.read(bend(i, 0.14), neutral, 100)
+    assert.deepEqual(n.fingers, [i])
+    roles.push(n)
+  }
+  assert.deepEqual(
+    roles.map((n) => n.pitches),
+    [[48], [55, 60, 64], [60], [67], [72]],
+  )
+  assert.equal(new Set(roles.map((n) => n.duration)).size, 5)
+  const g = new Guitar()
+  g.read(neutral, neutral, 0)
+  const first = bend(0, 0.16)
+  assert.deepEqual(g.read(first, neutral, 100).fingers, [0])
+  const second = first.map((p, i) => (i === 4 ? { ...p, x: p.x + 0.16 } : p))
+  assert.deepEqual(g.read(second, neutral, 190).fingers, [4])
+  assert.equal(g.read(second, neutral, 300), undefined)
+  const all = second.map((p, i) => ({ ...p, x: p.x + (0.15 + i * 0.05) }))
+  const n = g.read(all, neutral, 400)
+  assert.deepEqual(n.fingers, [4, 3])
+  assert.equal(n.pitches.length, 2)
+  assert.equal(g.read(all, neutral, 600), undefined, 'suppressed fingers never sound on a held pose')
 })
 
 test('manual play retains downward strums and chord progression survives intervening picks', () => {
@@ -187,9 +222,12 @@ test('easy melody responds to meaningful palm roll and pitch, not angle wrap or 
   const g = new Guitar()
   g.read(neutral, neutral, 0, { angle: Math.PI - 0.02, pitch: 0 })
   assert.equal(g.read(neutral, neutral, 150, { angle: -Math.PI + 0.02, pitch: 0 }), undefined)
-  assert.deepEqual(g.read(neutral, neutral, 300, { angle: -Math.PI + 0.28, pitch: 0 }).pitches, [60])
+  assert.deepEqual(g.read(neutral, neutral, 300, { angle: -Math.PI + 0.28, pitch: 0 }).fingers, [1])
   assert.equal(g.read(neutral, neutral, 450, { angle: -Math.PI + 0.28, pitch: 0 }), undefined)
-  assert.deepEqual(g.read(neutral, neutral, 600, { angle: -Math.PI + 0.28, pitch: 0.24 }).pitches, [64])
+  assert.deepEqual(
+    g.read(neutral, neutral, 600, { angle: -Math.PI + 0.28, pitch: 0.24 }).pitches,
+    [55, 60, 64],
+  )
   assert.equal(g.read(neutral, neutral, 750, { angle: -Math.PI + 0.28, pitch: 0.24 }), undefined)
 })
 

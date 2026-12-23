@@ -47,10 +47,11 @@ async function check(type) {
     assert.deepEqual(await $('.demo-points h3').allTextContents(), [
       'Solo',
       'Music',
-      'Duo',
+      'Duo Tablet & desktop',
       'Robot Upcoming',
     ])
     assert.equal(await $('.mode-upcoming').innerText(), 'Upcoming')
+    assert.equal(await $('.mode-device').innerText(), 'Tablet & desktop')
     assert.match(await $('.demo-points li').last().innerText(), /Planned:/)
     await p.getByRole('heading', { name: 'Four ways to play', exact: true }).waitFor()
     assert.match(await $('.demo-intro').innerText(), /AI-generated concept preview/)
@@ -434,6 +435,62 @@ async function check(type) {
       await p.getByText(/Graphics interrupted/).waitFor()
       await p.evaluate(() => window.loss.restoreContext())
       await p.waitForFunction(() => !document.querySelector('#camera').disabled)
+    }
+    if (chrome) {
+      // CSS viewport width alone must not hide Duo on a narrow desktop window.
+      const profiles = [
+        {
+          phone: true,
+          viewport: { width: 390, height: 844 },
+          screen: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+        },
+        {
+          phone: false,
+          viewport: { width: 768, height: 1024 },
+          screen: { width: 768, height: 1024 },
+          isMobile: true,
+          hasTouch: true,
+        },
+        {
+          phone: false,
+          viewport: { width: 390, height: 844 },
+          screen: { width: 1366, height: 768 },
+          isMobile: false,
+          hasTouch: false,
+        },
+      ]
+      for (const { phone, ...options } of profiles) {
+        const device = await browser.newPage(options)
+        try {
+          await device.goto(new URL('studio.html', server.resolvedUrls.local[0]).href)
+          const modes = device.locator('#modes button:visible')
+          await device.locator('#cast-label').waitFor()
+          await device.waitForFunction(() => document.querySelector('.dot')?.style.left)
+          assert.deepEqual(
+            await modes.allTextContents(),
+            phone ? ['Solo', 'Music'] : ['Solo', 'Music', 'Duo'],
+          )
+          assert.equal(
+            await device.locator('#modes button[aria-pressed="true"]').innerText(),
+            phone ? 'Music' : 'Solo',
+          )
+          assert.equal(
+            await device.locator('#cast-label').innerText(),
+            phone ? 'Guitarist' : 'Street Star',
+          )
+          if (phone) {
+            await device.locator('#modes').getByText('Solo', { exact: true }).click()
+            await device.setViewportSize({ width: 844, height: 390 })
+            assert.deepEqual(await modes.allTextContents(), ['Solo', 'Music'])
+            assert.equal(await device.locator('#modes button[aria-pressed="true"]').innerText(), 'Solo')
+          }
+          assert.ok(await device.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        } finally {
+          await device.close()
+        }
+      }
     }
     assert.deepEqual(errors, [])
     console.log(type.name(), browser.version(), 'interactive preview passed')

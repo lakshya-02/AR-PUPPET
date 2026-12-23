@@ -344,7 +344,7 @@ try {
   await drag('mouseMoved', 160, 80)
   await drag('mouseReleased', 160, 90)
   await input.detach()
-  assert.equal(await page.evaluate(() => window.sounded), 7)
+  assert.equal(await page.evaluate(() => window.sounded), 9) // index chord plus quiet downbeat bass
   assert.equal(await $('#chord').inputValue(), 'C')
   await mode('Solo')
   await page.evaluate(() => {
@@ -623,7 +623,7 @@ try {
     permissions: ['camera'],
   })
   const gesturePage = await gestureContext.newPage()
-  await gesturePage.addInitScript(() => {
+  const installGestures = () => {
     window.gestureSamples = 0
     window.gestureKind = 'open'
     window.gestureNotes = 0
@@ -640,6 +640,8 @@ try {
         })
       }
     }
+    const bufferIds = new WeakMap()
+    let nextBufferId = 0
     const createSource = AudioContext.prototype.createBufferSource
     AudioContext.prototype.createBufferSource = function () {
       window.gestureAudio = this
@@ -650,7 +652,14 @@ try {
       source.start = function (...args) {
         if (source.buffer?.getChannelData(0).some((v) => Math.abs(v) > 0.1)) {
           window.gestureNotes++
-          event = { duration: source.buffer.duration, loop: source.loop, offset: args[1] || 0, stops: 0 }
+          if (!bufferIds.has(source.buffer)) bufferIds.set(source.buffer, ++nextBufferId)
+          event = {
+            duration: source.buffer.duration,
+            loop: source.loop,
+            offset: args[1] || 0,
+            stops: 0,
+            bufferId: bufferIds.get(source.buffer),
+          }
           window.gestureSources.push(event)
         }
         return start.apply(this, args)
@@ -695,7 +704,10 @@ try {
       if (kind === 'thumb') output[4].x += 0.12
       if (kind === 'pinky' || kind === 'wave') output[20].y += 0.16
       if (kind === 'wave') output[16].y += 0.16
+      if (kind === 'guitarIndex') output[8].x -= 0.18
       if (kind === 'guitarSide') output[12].x += 0.18
+      if (kind === 'guitarRing') output[16].y -= 0.16
+      if (kind === 'guitarPinky') output[20].x += 0.18
       if (kind === 'guitarThumb') output[4].y -= 0.16
       return output
     }
@@ -743,7 +755,8 @@ try {
         this.closed = true
       }
     }
-  })
+  }
+  await gesturePage.addInitScript(installGestures)
   const gestureErrors = []
   gesturePage.on('pageerror', (error) => gestureErrors.push(error.message))
   await gesturePage.goto(server.resolvedUrls.local[0] + 'studio.html')
@@ -910,6 +923,56 @@ try {
   await g('#camera').click()
   assert.deepEqual(gestureErrors, [])
   await gestureContext.close()
+  // A real mobile-emulated context, not just a narrow desktop browser:
+  // make the five finger roles generate actual synthesized sound buffers.
+  const phoneContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    permissions: ['camera'],
+  })
+  const phone = await phoneContext.newPage()
+  await phone.addInitScript(installGestures)
+  await phone.goto(server.resolvedUrls.local[0] + 'studio.html')
+  const pg = (q) => phone.locator(q)
+  const phoneFeed = async (kind, samples = 20) => {
+    const count = await phone.evaluate((kind) => {
+      window.gestureKind = kind
+      return window.gestureSamples
+    }, kind)
+    await phone.waitForFunction((n) => window.gestureSamples >= n, count + samples)
+  }
+  assert.equal(await pg('#cast-label').innerText(), 'Guitarist', 'phone defaults to Music')
+  assert.ok(await pg('#modes').getByText('Duo', { exact: true }).isHidden())
+  await pg('#modes').getByText('Music', { exact: true }).click()
+  assert.ok(await pg('#play').isHidden())
+  await pg('#camera').click()
+  await phoneFeed('open')
+  await phone.getByText('Tracking hand', { exact: true }).waitFor()
+  assert.equal(await phone.evaluate(() => window.gestureNotes), 0, 'open/held hand stays silent')
+  const played = []
+  for (const kind of ['guitarThumb', 'guitarIndex', 'guitarSide', 'guitarRing', 'guitarPinky']) {
+    await phoneFeed('open')
+    const before = await phone.evaluate(() => window.gestureNotes)
+    await phoneFeed(kind)
+    await phone.waitForFunction((n) => window.gestureNotes > n, before)
+    const notes = await phone.evaluate((n) => window.gestureSources.slice(n), before)
+    played.push(notes.map((n) => n.bufferId))
+    const held = await phone.evaluate(() => window.gestureNotes)
+    await phoneFeed(kind)
+    assert.equal(await phone.evaluate(() => window.gestureNotes), held, kind + ' held silence')
+  }
+  assert.ok(played[1].length >= 3, 'index stroke sounds multiple strings')
+  assert.notEqual(played[0][0], played[4][0], 'thumb and pinky sound different strings')
+  assert.ok(new Set(played.flat()).size >= 5, 'actual phone gestures sound different note buffers')
+  assert.ok(await pg('#play').isHidden())
+  await pg('#camera').click()
+  await pg('#modes').getByText('Solo', { exact: true }).click()
+  await phone.setViewportSize({ width: 844, height: 390 })
+  assert.equal(await pg('#cast-label').innerText(), 'Street Star', 'rotation preserves chosen Solo mode')
+  assert.ok(await pg('#modes').getByText('Duo', { exact: true }).isHidden())
+  await phoneContext.close()
   console.log('Browser checks passed')
 } finally {
   await browser?.close()

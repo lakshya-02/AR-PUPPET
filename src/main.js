@@ -3,7 +3,7 @@ import './style.css'
 import { track } from './capture.js'
 import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
 import { Timeline } from './timeline.js'
-import { StageCast, releasedCharacter, soloCharacter } from './stage-cast.js'
+import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
@@ -136,7 +136,9 @@ function defaults(index) {
   }
 }
 const players = [0, 1].map((index) => ({ ...defaults(index), hand: new Hand() }))
-const stageCast = new StageCast(players)
+const coarsePointer = matchMedia('(pointer: coarse)')
+const readPhone = () => phoneProfile(screen.width, screen.height, coarsePointer.matches)
+const stageCast = new StageCast(players, readPhone())
 const selected = () => stageCast.selected
 let voice, voiceTarget
 function setPlayerCharacter(player, character) {
@@ -351,6 +353,8 @@ function prepare(p, w, h, now, beatMs) {
       duo: stageCast.duo,
       tracked: liveTracked(p, now),
       beatMs,
+      stageWidth: w,
+      stageHeight: h,
     })
   )
     schedule()
@@ -909,7 +913,11 @@ function refresh() {
       line.style.display = pin.style.display = stageCast.cast.includes(p) ? '' : 'none'
     })
   }
-  for (const b of $('#modes').children) b.setAttribute('aria-pressed', b.textContent === stageCast.mode)
+  for (const b of $('#modes').children) {
+    const allowed = stageCast.allowsMode(b.textContent)
+    b.hidden = b.disabled = !allowed
+    b.setAttribute('aria-pressed', b.textContent === stageCast.mode)
+  }
   for (const b of $('#players').children)
     b.setAttribute('aria-pressed', b === $('#players').children[stageCast.editing])
   $('#players').hidden = !stageCast.duo
@@ -953,9 +961,10 @@ function refresh() {
   updateAnimationUI()
   schedule()
 }
-function setMode(name) {
+function setMode(name, transition = null, unlock = true) {
+  if (!stageCast.allowsMode(name)) return
   voice?.stop()
-  const { previous, changed, castChanged } = stageCast.switch(name)
+  const { previous, changed, castChanged } = transition || stageCast.switch(name)
   if (changed) {
     folkClock.reset()
     audio.autoBacking(false)
@@ -974,8 +983,9 @@ function setMode(name) {
   }
   if (name === 'Music' && changed) players[0].guitar.resetInput()
   if (
-    ((changed || name === 'Music') && stageCast.cast.some((p) => p.character === 'Guitarist')) ||
-    name === 'Duo'
+    unlock &&
+    (((changed || name === 'Music') && stageCast.cast.some((p) => p.character === 'Guitarist')) ||
+      name === 'Duo')
   )
     soundOn()
   if (!session) status.textContent = 'Camera off'
@@ -983,6 +993,18 @@ function setMode(name) {
   for (const p of players) setPlayerCharacter(p, p.character)
   refresh()
 }
+function updateDeviceProfile() {
+  const phone = readPhone()
+  if (phone === stageCast.phone) return
+  const transition = stageCast.setPhone(phone)
+  if (transition) {
+    if (recording) void stopRecording()
+    stopAudio()
+    setMode('Music', transition, false)
+  } else refresh()
+}
+window.addEventListener('resize', updateDeviceProfile)
+coarsePointer.addEventListener('change', updateDeviceProfile)
 for (const b of $('#modes').children) b.onclick = () => setMode(b.textContent)
 Array.from($('#players').children).forEach(
   (b, i) =>
@@ -1012,7 +1034,7 @@ $('#reset').onclick = () => {
   mirror.checked = mirrors[preferred]
   strings.checked = $('#showMarkers').checked = true
   if (stageCast.reset()) clearHands()
-  setMode('Solo')
+  setMode(stageCast.mode)
 }
 if (!('commandForElement' in HTMLButtonElement.prototype))
   $('#help').onclick = () => $('dialog').showModal()
@@ -1382,6 +1404,7 @@ window.addEventListener('pagehide', () => {
 new ResizeObserver(schedule).observe(stage)
 try {
   render = createPuppet($('canvas'))
+  for (const p of players) setPlayerCharacter(p, p.character)
   refresh()
 } catch {
   camera.disabled = true

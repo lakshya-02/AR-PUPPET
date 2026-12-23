@@ -18,6 +18,7 @@ import {
   sampleCascade,
   sampleGuitarGesture,
   sampleFolkDance,
+  folkExpression,
   FolkClock,
   sampleJesterInteraction,
   sampleRobot,
@@ -657,4 +658,44 @@ test('Duo loss holds and eases a visible pose with no snap while the healthy par
   }
   assert.ok(maxStep < 13, '10ms dropout/recovery displacement should remain small, got ' + maxStep)
   actor.dispose()
+})
+
+test('roomier Duo stages amplify arm and step accents without changing beat, anchors or bone lengths', () => {
+  assert.equal(folkExpression(390, 844), 0)
+  assert.equal(folkExpression(844, 310), 0)
+  assert.equal(folkExpression(768, 600), 1)
+  assert.equal(folkExpression(1104, 616), 1)
+  assert.ok(folkExpression(640, 500) > 0 && folkExpression(640, 500) < 1)
+  const beat = folkBeatMs
+  for (const character of ['Kathputli', 'Folk Dancer']) {
+    const base = sampleFolkDance(beat, character, 0, -1, 0)
+    const wide = sampleFolkDance(beat, character, 0, -1, 1)
+    assert.ok(
+      Math.max(...[0, 4].map((i) => wide.limbs[i][1])) >
+        Math.max(...[0, 4].map((i) => base.limbs[i][1])) * 1.15,
+    )
+    assert.ok(
+      Math.max(...[1, 3].map((i) => wide.limbs[i][1])) >
+        Math.max(...[1, 3].map((i) => base.limbs[i][1])) * 1.1,
+    )
+    for (let i = 0; i <= 8; i++) {
+      const pose = sampleFolkDance(i * beat, character, 0, -1, 1)
+      const rig = poseRig(
+        pose.limbs.map(([x, y]) => ({ x, y })),
+        false,
+        pose,
+        true,
+      )
+      for (const j of [0, 1, 3, 4]) {
+        const { start, joint, end } = rig.limbs[j]
+        const length = j === 0 || j === 4 ? 0.94 : 0.97
+        assert.ok(Math.abs(start.distanceTo(joint) - length) < 1e-8)
+        assert.ok(Math.abs(end.distanceTo(joint) - length) < 1e-8)
+      }
+    }
+    assert.deepEqual(
+      sampleFolkDance(16 * beat, character, 0, -1, 1),
+      sampleFolkDance(0, character, 0, -1, 1),
+    )
+  }
 })
