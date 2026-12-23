@@ -1,0 +1,8 @@
+Udaipur, Shilpgram, 4 — xserra (Freesound sound 94004)
+Source: https://freesound.org/people/xserra/sounds/94004/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+This local loop is adapted from the publicly provided stereo preview of the original field recording.
+Edits: cropped 44.940–52.747 seconds (7.807 s, 16 measured dance subdivisions), +12 dB gain, resampled to stereo 48 kHz 16-bit PCM, 4/5 ms edge fades for looping. No pitch or tempo alteration.
+Original recording credit remains xserra. The audio is separately licensed under CC BY 4.0; the repository's own software license does not replace it. No endorsement or additional rights in performers' identities are implied.

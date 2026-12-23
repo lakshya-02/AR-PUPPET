@@ -1,0 +1,25 @@
+Duo backing audio attribution
+
+Source: music-Udaipur-Shilpgram-4.wav by xserra, published April 3, 2010.
+https://freesound.org/people/xserra/sounds/94004/
+
+License: Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+
+The uploader describes a field recording of traditional Rajasthani music
+with wind instrument, percussion and dancers at Shilp Gram, Udaipur.
+Individual performers are not identified on the source page.
+
+Changes: excerpted approximately 00:44.940-00:52.747, edited to loop,
+normalized and converted to 48 kHz for duo-shilpgram-4-loop.wav.
+Original source WAV SHA-256:
+7CA067036AC7E9C67CFEE4D09F246C985C1DB27C98DABF195F68F0F3CD2D3163
+
+This audio remains under CC BY 4.0, not Puppet Studio's PolyForm license.
+If you share a video that includes the backing track, keep attribution
+with the video (for example, in the post caption or end credits):
+
+Music: "music-Udaipur-Shilpgram-4.wav" by xserra
+(https://freesound.org/people/xserra/sounds/94004/), CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Excerpted, looped,
+normalized and converted to 48 kHz.

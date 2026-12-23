@@ -258,74 +258,10 @@ test('first note during explicit audio resume plays once, and stopping cancels p
   assert.equal(played, 1)
 })
 
-test('automatic Duo backing needs an unlocked context, remains phase-aligned, and stops without cutting other notes', (t) => {
+test('automatic Duo delegates to recorded playback and preserves explicit manual backing separately', (t) => {
   const engine = new AudioEngine()
   t.after(() => engine.stop())
-  const scheduled = []
-  let disconnected = 0
-  const bus = {
-    connect() {},
-    disconnect() {
-      disconnected++
-    },
-  }
-  const ctx = {
-    state: 'suspended',
-    currentTime: 10,
-    createGain: () => bus,
-    async close() {
-      this.state = 'closed'
-    },
-  }
-  engine.ctx = ctx
-  engine.output = {}
-  engine.play = () => {
-    throw new Error('Duo auto backing must not use guitar samples')
-  }
-  engine.playFolk = (event, at) => scheduled.push({ event, at, destination: engine.backingBus })
-  engine.autoBacking(true)
-  assert.equal(engine.backingBeatMs(), null)
-  assert.equal(scheduled.length, 0, 'must not unlock the audio context automatically')
-  ctx.state = 'running'
-  engine.autoBacking(false)
-  assert.equal(scheduled.length, 0, 'no backing while tracking is ineligible')
-  engine.autoBacking(true)
-  const timer = engine.timer
-  assert.deepEqual(
-    scheduled.map((n) => n.event.kind),
-    ['low', 'high', 'bell', 'reed'],
-  )
-  assert.ok(scheduled.every((n) => n.at === 10 && n.destination === bus))
-  engine.autoBacking(true)
-  assert.equal(engine.timer, timer, 'repeated tracking updates must not restart the beat')
-  assert.equal(scheduled.length, 4)
-  ctx.currentTime = 10.4
-  engine.tickBacking()
-  assert.equal(scheduled.at(-1).at, 10.4)
-  assert.equal(scheduled.at(-1).event.kind, 'high')
-  ctx.currentTime = 11.8
-  engine.tickBacking()
-  assert.equal(Math.round(engine.backingBeatMs()), 1800)
-  assert.deepEqual(
-    scheduled.slice(5).map((n) => n.event.kind),
-    ['high', 'reed'],
-  )
-  assert.ok(
-    scheduled.slice(5).every((n) => Math.abs(n.at - 11.8) < 1e-6),
-    'skip missed notes instead of bursting',
-  )
-  engine.autoBacking(false)
-  assert.equal(engine.backingBeatMs(), null)
-  assert.equal(engine.timer, null)
-  assert.equal(disconnected, 1)
-  engine.autoBacking(false)
-  assert.equal(disconnected, 1)
-  assert.equal(ctx.state, 'running', 'other instrument sound is not closed')
-})
-
-test('explicit manual backing survives automatic tracking loss and stops on its own toggle', (t) => {
-  const engine = new AudioEngine()
-  t.after(() => engine.stop())
+  const calls = []
   engine.ctx = {
     state: 'running',
     currentTime: 0,
@@ -333,16 +269,32 @@ test('explicit manual backing survives automatic tracking loss and stops on its 
     async close() {},
   }
   engine.output = {}
-  engine.play = () => true
+  engine.play = () => calls.push('manual')
+  engine.recordedFolk = {
+    update(ctx, dest, beat) {
+      calls.push(['recorded', ctx === engine.ctx, dest === engine.output, beat])
+    },
+    stop() {
+      calls.push('stop-recorded')
+    },
+    dispose() {
+      calls.push('dispose-recorded')
+    },
+    beatMs() {
+      return 2400
+    },
+  }
+  engine.autoBacking(true, 2400)
+  assert.deepEqual(calls, [['recorded', true, true, 2400]])
+  assert.equal(engine.backingBeatMs(), 2400)
+  assert.equal(engine.timer, undefined)
   engine.backing(true)
-  const timer = engine.timer
-  engine.autoBacking(true)
+  assert.equal(calls.includes('manual'), false, 'automatic recording has priority')
   engine.autoBacking(false)
-  assert.equal(engine.timer, timer)
-  assert.equal(engine.backingBeatMs(), 0)
+  assert.ok(calls.includes('stop-recorded'))
+  assert.ok(calls.includes('manual'), 'explicit manual selection resumes separately')
   engine.backing(false)
   assert.equal(engine.timer, null)
-  assert.equal(engine.backingBeatMs(), null)
 })
 
 test('guided phrase accents bass gently and releases notes at their authored musical duration', () => {
@@ -424,34 +376,4 @@ test('original folk eight-beat phrase has distinct drum-led accents and bounded 
     mix.every((v) => Math.abs(v) < 0.85),
     'mixed phrase has headroom',
   )
-})
-
-test('automatic folk backing rejoins existing dancer phase after silent time', (t) => {
-  const engine = new AudioEngine()
-  t.after(() => engine.stop())
-  const played = []
-  engine.ctx = {
-    state: 'running',
-    currentTime: 10,
-    createGain: () => ({ connect() {}, disconnect() {} }),
-    async close() {},
-  }
-  engine.output = {}
-  engine.playFolk = (event, when) => played.push({ event, when })
-  engine.autoBacking(true, 2400)
-  assert.equal(Math.round(engine.backingBeatMs()), 2400)
-  assert.deepEqual(
-    played.map((n) => n.event.kind),
-    ['low', 'high', 'bell', 'reed'],
-  )
-  assert.equal(played.at(-1).event.midi, 66, 'joins second half of phrase, not first')
-  engine.autoBacking(false)
-  const prior = played.length
-  assert.equal(engine.backingBeatMs(), null)
-  engine.ctx.currentTime = 13
-  engine.autoBacking(true, 5400)
-  assert.equal(Math.round(engine.backingBeatMs()), 5400)
-  assert.equal(played[prior].event.kind, 'low')
-  assert.equal(played.at(-1).event.midi, 66, 'resumes next aligned subdivision in the new phrase')
-  assert.ok(played.slice(prior).every((n) => Math.abs(n.when - 13) < 1e-6))
 })

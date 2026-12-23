@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { folkBeatMs } from '../src/folk-track.js'
 import { Scene, Vector3 } from 'three'
 import { buildActor } from '../src/puppet.js'
 import { hangFrame } from '../src/tracking.js'
@@ -424,8 +425,8 @@ test('Duo default auto dance follows each tracked hand independently and keeps o
   assert.deepEqual(b.motion, initial)
   a.motion = motion(player())
   b.motion = motion(player())
-  perform(a, 700, tracked)
-  perform(b, 700, tracked)
+  perform(a, 700, { ...tracked, beatMs: folkBeatMs })
+  perform(b, 700, { ...tracked, beatMs: folkBeatMs })
   assert.ok(a.motion[0].y > a.motion[4].y, 'lead lifts left arm')
   assert.ok(b.motion[4].y > b.motion[0].y, 'partner answers with right arm')
   assert.ok(a.motion[1].y > a.motion[3].y && b.motion[3].y > b.motion[1].y)
@@ -499,7 +500,7 @@ test('Duo folk motion follows the audio downbeat while preserving separate palm 
     perform(p, 0, { duo: true, tracked: true, beatMs: 0 })
     p.motion = player().motion
     p.motion[0].y = 0.3
-    perform(p, 1000 + 200 * p.index, { duo: true, tracked: true, beatMs: 600 })
+    perform(p, 1000 + 200 * p.index, { duo: true, tracked: true, beatMs: folkBeatMs })
     assert.deepEqual(p.frame, initialFrame)
     assert.ok(p.frame.scale * 7.5 > height * 0.45)
     assert.ok(p.motion[0].y > 0, 'manual finger input retained over rhythmic motion')
@@ -550,11 +551,12 @@ test('guitar note animates a single alternating pick and fret press then returns
 })
 
 test('eight-count folk phrase is intentional, mirrored in stage space, continuous and bounded', () => {
-  const cycle = 8 * 600
+  const cycle = 8 * folkBeatMs
   for (const character of ['Kathputli', 'Folk Dancer']) {
-    const poses = Array.from({ length: 8 }, (_, i) => sampleFolkDance(i * 600, character))
+    const poses = Array.from({ length: 8 }, (_, i) => sampleFolkDance(i * folkBeatMs, character))
     assert.equal(new Set(poses.map((p) => JSON.stringify(p.limbs))).size, 8)
     assert.deepEqual(sampleFolkDance(cycle, character), poses[0])
+    assert.deepEqual(sampleFolkDance(16 * folkBeatMs, character), poses[0])
     assert.ok(poses[1].limbs[0][1] > 0.4, 'raised arm at count two')
     assert.ok(poses[2].limbs[0][1] > 0.3 && poses[2].limbs[4][1] > 0.3, 'paired raised-arm accent')
     assert.ok(
@@ -588,13 +590,16 @@ test('eight-count folk phrase is intentional, mirrored in stage space, continuou
       [1, 1],
       [-1, -1],
     ]) {
-      const a = stage(sampleFolkDance(600, character, 0, leftSide), leftSide)
-      const b = stage(sampleFolkDance(600, character, 1, rightSide), rightSide)
+      const a = stage(sampleFolkDance(folkBeatMs, character, 0, leftSide), leftSide)
+      const b = stage(sampleFolkDance(folkBeatMs, character, 1, rightSide), rightSide)
       assert.ok(a[0][1] > a[4][1] && b[4][1] > b[0][1])
       assert.ok(a[1][1] > a[3][1] && b[3][1] > b[1][1])
     }
   }
-  assert.notDeepEqual(sampleFolkDance(600, 'Kathputli'), sampleFolkDance(600, 'Folk Dancer'))
+  assert.notDeepEqual(
+    sampleFolkDance(folkBeatMs, 'Kathputli'),
+    sampleFolkDance(folkBeatMs, 'Folk Dancer'),
+  )
 })
 
 test('folk dance holds distinct silhouettes after the accent and keeps monotonic phase during silence', () => {
@@ -606,11 +611,11 @@ test('folk dance holds distinct silhouettes after the accent and keeps monotonic
   assert.equal(clock.sample(11123), 2000)
   clock.reset()
   assert.equal(clock.sample(12000), 0)
-  const posed = sampleFolkDance(450, 'Kathputli')
-  const held = sampleFolkDance(540, 'Kathputli')
+  const posed = sampleFolkDance(folkBeatMs * 0.75, 'Kathputli')
+  const held = sampleFolkDance(folkBeatMs * 0.9, 'Kathputli')
   assert.deepEqual(posed.limbs, held.limbs)
   assert.deepEqual(posed.bob, held.bob)
-  assert.ok(sampleFolkDance(126, 'Kathputli').bob > sampleFolkDance(0, 'Kathputli').bob)
+  assert.ok(sampleFolkDance(folkBeatMs * 0.21, 'Kathputli').bob > sampleFolkDance(0, 'Kathputli').bob)
 })
 
 test('Duo loss holds and eases a visible pose with no snap while the healthy partner keeps its beat', () => {

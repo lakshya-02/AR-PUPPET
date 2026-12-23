@@ -1,4 +1,5 @@
 import { clamp } from './tracking.js'
+import { folkBeatMs } from './folk-track.js'
 
 export const characters = {
   'Street Star': { speed: 1.18, head: 1, width: 1, loose: true },
@@ -336,7 +337,7 @@ function folkPose(index, reflected) {
   }
 }
 export function sampleFolkDance(beatMs, character, index = 0, side = 1) {
-  const step = (((beatMs / 600) % 8) + 8) % 8
+  const step = (((beatMs / folkBeatMs) % 8) + 8) % 8
   const i = Math.floor(step)
   // A smooth, slightly held pose on each musical accent.
   const withinBeat = step - i

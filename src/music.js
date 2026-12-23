@@ -1,5 +1,5 @@
 import { clamp } from './tracking.js'
-import { folkEvents, folkGain, synthFolk } from './folk.js'
+import { RecordedFolk } from './folk-track.js'
 
 export const chords = {
   C: [48, 52, 55, 60, 64],
@@ -273,27 +273,32 @@ export class AudioEngine {
   }
   backing(on) {
     this.manualBacking = !!on
-    this.syncBacking()
+    if (!this.automaticBacking) this.syncBacking()
   }
   autoBacking(on, beatMs = 0) {
     this.automaticBacking = !!on
-    this.syncBacking(beatMs)
+    if (on) {
+      if (this.timer) this.stopBacking()
+      this.recordedFolk ||= new RecordedFolk()
+      this.recordedFolk.update(this.ctx, this.output, beatMs)
+    } else {
+      this.recordedFolk?.stop()
+      this.syncBacking()
+    }
   }
   backingBeatMs() {
+    if (this.automaticBacking) return this.recordedFolk?.beatMs() ?? null
     if (this.backingStart == null || this.ctx?.state !== 'running') return null
     return Math.max(0, (this.ctx.currentTime - this.backingStart) * 1000)
   }
-  syncBacking(beatMs = 0) {
-    if ((!this.manualBacking && !this.automaticBacking) || this.ctx?.state !== 'running') {
+  syncBacking() {
+    if (!this.manualBacking || this.automaticBacking || this.ctx?.state !== 'running') {
       this.stopBacking()
       return
     }
     if (this.timer) return
-    // Join the dancers' existing monotonic beat after muted/tracking-loss
-    // pauses; never restart the phrase or burst missed percussion events.
-    const offset = this.manualBacking ? 0 : Math.max(0, Number.isFinite(beatMs) ? beatMs : 0) / 1000
-    this.backingStart = this.ctx.currentTime - offset
-    this.backingIndex = Math.ceil(offset / 0.2 - 1e-7)
+    this.backingStart = this.ctx.currentTime
+    this.backingIndex = 0
     this.backingBus = this.ctx.createGain()
     this.backingBus.connect(this.output)
     this.tickBacking()
@@ -304,45 +309,22 @@ export class AudioEngine {
       this.stopBacking()
       return
     }
-    // Three subdivisions per 600ms beat; manual accompaniment remains guitar,
-    // while live Duo uses entirely different synthesized folk instruments.
+    // This explicitly selected manual accompaniment is independent of the
+    // authentic field recording used automatically by the live Duo mode.
     const manual = [48, 67, 72, 55, 74, 67, 48, 69, 65, 55, 74, 64]
     const now = this.ctx.currentTime
     const step = 0.2
-    // Skip missed subdivisions without drifting the shared dance downbeat.
     if (this.backingStart + this.backingIndex * step < now - 0.1)
       this.backingIndex = Math.max(this.backingIndex, Math.ceil((now - this.backingStart) / step - 1e-7))
     while (this.backingStart + this.backingIndex * step < now + 0.11) {
       const i = this.backingIndex++
       const when = this.backingStart + i * step
-      if (this.manualBacking && !this.automaticBacking) {
-        this.play(
-          { pitches: [manual[i % manual.length]], velocity: i % 3 === 0 ? 0.51 : 0.27 },
-          when,
-          this.backingBus,
-        )
-      } else {
-        for (const event of folkEvents(i)) this.playFolk(event, when)
-      }
+      this.play(
+        { pitches: [manual[i % manual.length]], velocity: i % 3 === 0 ? 0.51 : 0.27 },
+        when,
+        this.backingBus,
+      )
     }
-  }
-  playFolk(event, when) {
-    const ctx = this.ctx
-    if (ctx?.state !== 'running' || !this.backingBus) return
-    const key = `folk:${event.kind}:${event.midi || 0}:${event.duration}`
-    if (!this.buffers.has(key)) {
-      const samples = synthFolk(event, ctx.sampleRate)
-      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate)
-      buffer.getChannelData(0).set(samples)
-      this.buffers.set(key, buffer)
-    }
-    const gain = ctx.createGain()
-    gain.gain.value = folkGain(event)
-    gain.connect(this.backingBus)
-    const source = ctx.createBufferSource()
-    source.buffer = this.buffers.get(key)
-    source.connect(gain)
-    source.start(when)
   }
   stopBacking() {
     clearInterval(this.timer)
@@ -357,6 +339,7 @@ export class AudioEngine {
   stop() {
     this.resuming = this.pendingNote = null
     this.manualBacking = this.automaticBacking = false
+    this.recordedFolk?.dispose()
     this.stopBacking()
     if (this.ctx && this.ctx.state !== 'closed') this.ctx.close().catch(() => {})
     this.ctx = this.output = null

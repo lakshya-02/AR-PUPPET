@@ -627,18 +627,37 @@ try {
     window.gestureSamples = 0
     window.gestureKind = 'open'
     window.gestureNotes = 0
-    window.gestureDurations = []
+    window.gestureSources = []
+    window.gestureRecordingChunks = 0
+    window.gestureRecordingAudioTracks = 0
+    const NativeRecorder = window.MediaRecorder
+    window.MediaRecorder = class extends NativeRecorder {
+      constructor(stream, ...args) {
+        super(stream, ...args)
+        window.gestureRecordingAudioTracks = stream.getAudioTracks().length
+        this.addEventListener('dataavailable', (e) => {
+          if (e.data.size) window.gestureRecordingChunks++
+        })
+      }
+    }
     const createSource = AudioContext.prototype.createBufferSource
     AudioContext.prototype.createBufferSource = function () {
       window.gestureAudio = this
       const source = createSource.call(this)
-      const start = source.start
+      const start = source.start,
+        stop = source.stop
+      let event
       source.start = function (...args) {
         if (source.buffer?.getChannelData(0).some((v) => Math.abs(v) > 0.1)) {
           window.gestureNotes++
-          window.gestureDurations.push(source.buffer.duration)
+          event = { duration: source.buffer.duration, loop: source.loop, offset: args[1] || 0, stops: 0 }
+          window.gestureSources.push(event)
         }
         return start.apply(this, args)
+      }
+      source.stop = function (...args) {
+        if (event) event.stops++
+        return stop.apply(this, args)
       }
       return source
     }
@@ -847,32 +866,41 @@ try {
     () => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2,
   )
   await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, beforeDuo)
-  const firstDuo = await gesturePage.evaluate(() => window.gestureNotes)
-  await gesturePage.waitForFunction((previous) => window.gestureNotes >= previous + 3, firstDuo)
-  const folkDurations = await gesturePage.evaluate(
-    (previous) => window.gestureDurations.slice(previous),
+  const firstDuo = await gesturePage.evaluate(
+    (previous) => window.gestureSources.slice(previous),
     beforeDuo,
   )
-  assert.ok(
-    folkDurations.length > 3 && folkDurations.every((duration) => duration < 0.6),
-    'Duo starts only distinct folk samples, not 1.8s guitar strings',
+  assert.equal(firstDuo.length, 1, 'one actual recording loop, not guitar notes')
+  assert.ok(firstDuo[0].loop && Math.abs(firstDuo[0].duration - 7.807) < 0.01)
+  assert.ok(firstDuo[0].offset >= 0 && firstDuo[0].offset < 7.807)
+  await gesturePage.waitForTimeout(800)
+  assert.equal(
+    await gesturePage.evaluate(() => window.gestureNotes),
+    beforeDuo + 1,
+    'steady hands do not create duplicate loop sources',
   )
-  assert.ok(
-    new Set(folkDurations.map((duration) => Math.round(duration * 100))).size >= 2,
-    'folk playback includes different instrument sample lengths',
-  )
-  // Repeated tracked frames keep one shared tune; muting stops its scheduled notes.
+  // Actual recording attaches the same local audio mix to the captured stream.
+  await g('#record-video').click()
+  await gesturePage.waitForFunction(() => window.gestureRecordingChunks > 0)
+  assert.equal(await gesturePage.evaluate(() => window.gestureRecordingAudioTracks), 1)
+  await g('#record-video').click()
+  await g('#download-recording').waitFor()
+  // Muting stops this source, and unmuting starts a fresh loop at current phase.
   if (!(await g('#more-tools').evaluate((d) => d.open))) await g('#more-tools > summary').click()
   if (!(await g('#sound').evaluate((d) => d.open))) await g('#sound summary').click()
   await g('#mute').check()
   await feed('duoOpen', 8)
   const muted = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForFunction((previous) => window.gestureSources[previous].stops === 1, beforeDuo)
   await gesturePage.waitForTimeout(700)
   assert.equal(await gesturePage.evaluate(() => window.gestureNotes), muted)
   await g('#mute').uncheck()
   await gesturePage.waitForFunction((previous) => window.gestureNotes > previous, muted)
+  const rejoined = await gesturePage.evaluate(() => window.gestureSources.at(-1))
+  assert.ok(rejoined.loop && rejoined.offset >= 0 && rejoined.offset < 7.807)
   await feed('lost', 14)
   const afterLoss = await gesturePage.evaluate(() => window.gestureNotes)
+  await gesturePage.waitForFunction(() => window.gestureSources.at(-1).stops === 1)
   await gesturePage.waitForTimeout(700)
   assert.equal(
     await gesturePage.evaluate(() => window.gestureNotes),
