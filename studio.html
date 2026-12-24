@@ -45,6 +45,7 @@
     <main>
       <section id="stage" aria-label="Puppet stage">
         <video autoplay muted playsinline></video>
+        <canvas id="hand-focus-camera" aria-hidden="true" hidden></canvas>
         <div id="drapes" hidden></div>
         <div id="boards" hidden></div>
         <div id="shadow"></div>
@@ -131,6 +132,17 @@
               >
             </section>
             <p id="intro">Video stays on this device. <a href="/#privacy">Privacy</a></p>
+            <label class="toggle">
+              Blur background<input
+                id="hand-focus"
+                type="checkbox"
+                role="switch"
+                aria-describedby="hand-focus-help"
+              />
+            </label>
+            <small id="hand-focus-help"
+              >Blurs camera background; tracked hands and puppets stay sharp.</small
+            >
             <details id="advanced">
               <summary>Motion &amp; tracking</summary>
               <small id="motion-style-status" role="status" aria-live="polite">Auto: Classic</small>

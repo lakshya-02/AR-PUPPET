@@ -76,6 +76,100 @@ test('sequence import rejects malformed and unsupported data explicitly', () => 
   assert.equal(parseSequence(JSON.stringify(sequence)).keyframes.length, 1)
 })
 
+test('sequence import rejects absurd finite pose values before interpolation or rendering', () => {
+  const valid = capturePose(player, 640, 480)
+  const paths = [
+    ['root', 'x'],
+    ['root', 'y'],
+    ['root', 'scale'],
+    ['root', 'angle'],
+    ['markers', 0, 'x'],
+    ['markers', 4, 'y'],
+    ['motion', 1, 'x'],
+    ['motion', 3, 'y'],
+    ['secondary', 'sway'],
+    ['secondary', 'bob'],
+    ['secondary', 'wobble'],
+    ['secondary', 'nod'],
+  ]
+  const set = (frame, path, value) => {
+    const owner = path.slice(0, -1).reduce((object, key) => object[key], frame)
+    owner[path.at(-1)] = value
+  }
+  for (const path of paths) {
+    // The original boundary accepted opposite 1e308 values because each
+    // endpoint was finite; subtraction and interpolation then overflowed.
+    const a = structuredClone(valid),
+      b = structuredClone(valid)
+    set(a, path, 1e308)
+    set(b, path, -1e308)
+    assert.throws(
+      () =>
+        parseSequence(JSON.stringify({ version: 1, character: player.character, keyframes: [a, b] })),
+      /outside the supported range|invalid root transform/,
+      path.join('.'),
+    )
+  }
+  const excessiveScale = structuredClone(valid)
+  excessiveScale.root.scale = Number.MIN_VALUE
+  assert.throws(
+    () =>
+      parseSequence(
+        JSON.stringify({ version: 1, character: player.character, keyframes: [excessiveScale] }),
+      ),
+    /invalid root transform/,
+  )
+  const enormous = JSON.stringify({
+    version: 1,
+    character: player.character,
+    keyframes: [valid],
+  }).replace('"scale":0.1', '"scale":1e309')
+  assert.throws(() => parseSequence(enormous), /non-finite/)
+})
+
+test('offscreen markers, large poses and wrapped angles still roundtrip and interpolate safely', () => {
+  const first = capturePose(player, 640, 480),
+    second = structuredClone(first)
+  first.root = { x: -2, y: 3, scale: 0.0001, angle: 4 * Math.PI - 0.1, side: 1 }
+  second.root = { x: 3, y: -2, scale: 2, angle: -4 * Math.PI + 0.1, side: -1 }
+  first.markers[0] = { x: -7, y: 12 }
+  second.markers[0] = { x: 16, y: -16 }
+  first.motion[0] = { x: -3, y: 4 }
+  second.motion[0] = { x: 3, y: -4 }
+  first.secondary.bob = -2
+  second.secondary.bob = 2
+  const data = { version: 1, character: player.character, keyframes: [first, second] }
+  const sequence = parseSequence(JSON.stringify(data))
+  assert.deepEqual(sequence, data)
+  for (const time of [0, 1, 250, 500, 999, 1000]) {
+    const sample = sampleSequence(sequence, time, 4096, 2160)
+    const numbers = [
+      sample.frame.x,
+      sample.frame.y,
+      sample.frame.scale,
+      sample.frame.angle,
+      ...sample.frame.markers.flatMap((p) => [p.x, p.y]),
+      ...sample.motion.flatMap((p) => [p.x, p.y]),
+      ...Object.values(sample.secondary),
+    ]
+    assert.ok(numbers.every(Number.isFinite))
+    assert.ok(sample.frame.scale > 0)
+  }
+  assert.ok(sampleSequence(sequence, 0, 4096, 2160).frame.markers[0].x < 0)
+  assert.ok(sampleSequence(sequence, 1000, 4096, 2160).frame.markers[0].x > 4096)
+})
+
+test('local capture obeys the same pose limits and unusable dimensions fail explicitly', () => {
+  assert.throws(
+    () => capturePose({ ...player, frame: { ...player.frame, x: 1e308 } }, 640, 480),
+    /outside the supported range/,
+  )
+  assert.throws(() => capturePose(player, Infinity, 480), /no usable size/)
+  const sequence = createSequence(player.character)
+  sequence.keyframes.push(capturePose(player, 640, 480))
+  assert.throws(() => sampleSequence(sequence, 0, 1e308, 480), /no usable size/)
+})
+
 test('capture rejects missing poses and invalid transition durations', () => {
   assert.throws(() => capturePose({ ...player, frame: null }, 640, 480), /no pose/)
   assert.throws(() => capturePose(player, 640, 480, 100), /between 250/)

@@ -76,6 +76,68 @@ test('compositor leaves a clean stage background when camera frames are unavaila
   ])
 })
 
+test('enabled empty focus records softened camera and sharp puppet, never raw background', () => {
+  const calls = []
+  const video = { name: 'camera', readyState: 2, videoWidth: 640, videoHeight: 480 }
+  const puppet = { name: 'puppet', width: 320, height: 180 }
+  const scratchContext = {
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    drawImage(source) {
+      calls.push(['low', source.name])
+    },
+  }
+  const scratch = { name: 'softened', width: 0, height: 0, getContext: () => scratchContext }
+  const context = {
+    canvas: { ownerDocument: { createElement: () => scratch } },
+    save() {},
+    restore() {},
+    fillRect() {},
+    drawImage(source) {
+      calls.push(['output', source.name])
+    },
+  }
+  drawComposite(context, { width: 320, height: 180, video, puppet, mirrored: true, handFocus: [] })
+  assert.deepEqual(calls, [
+    ['low', 'camera'],
+    ['output', 'softened'],
+    ['output', 'puppet'],
+  ])
+  assert.ok(scratch.width < 40 && scratch.height < 25)
+  calls.length = 0
+  // Invalid/no current frame cannot fall back to the camera or a stale sharp mask.
+  video.readyState = 0
+  drawComposite(context, { width: 320, height: 180, video, puppet, mirrored: true, handFocus: [] })
+  assert.deepEqual(calls, [['output', 'puppet']])
+})
+
+test('focus enabled without a camera preserves the warm theatre backdrop', () => {
+  const layers = []
+  const warmGradient = { addColorStop() {} }
+  const context = {
+    set fillStyle(v) {
+      layers.push(v)
+    },
+    fillRect() {},
+    createRadialGradient: () => warmGradient,
+    drawImage(source) {
+      layers.push(source.name)
+    },
+  }
+  drawComposite(context, {
+    width: 320,
+    height: 180,
+    video: { readyState: 0, videoWidth: 0, videoHeight: 0 },
+    puppet: { name: 'puppet', width: 320, height: 180 },
+    mirrored: false,
+    handFocus: [],
+    theatre: { curtains: false, floor: false, warm: true, live: false, dark: true },
+  })
+  assert.deepEqual(layers, ['#22242d', warmGradient, 'puppet'])
+})
+
 function recordingFixture(t, { stopThrows = false, releaseThrows = false, setupThrows = false } = {}) {
   const context = { fillRect() {}, drawImage() {} }
   let stops = 0,

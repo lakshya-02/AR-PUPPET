@@ -324,6 +324,12 @@ video {
   background: #22242d;
   display: none;
 }
+#hand-focus-camera {
+  object-fit: fill;
+}
+#hand-focus-help {
+  margin: 0 0 8px;
+}
 video.mirrored {
   transform: scaleX(-1);
 }

@@ -4,6 +4,7 @@ import { track } from './capture.js'
 import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from './animation.js'
 import { Timeline } from './timeline.js'
 import { SoloPop, popBeatMs } from './pop.js'
+import { drawHandFocus, handFocusRegion } from './hand-focus.js'
 import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
@@ -408,12 +409,73 @@ function liveTracked(player, now) {
   const { hand } = player
   return !!session && hand.tracking && !!hand.neutral && !hand.recovering && hand.opacity(now) > 0
 }
+const handFocusCanvas = $('#hand-focus-camera')
+const handFocusToggle = $('#hand-focus')
+let focusContext = null
+let lastFocusDraw = -Infinity
+function handFocusRegions(width, height, now = performance.now()) {
+  if (!handFocusToggle.checked) return null
+  const regions = []
+  if (!session || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return regions
+  for (const p of stageCast.cast) {
+    if (!liveTracked(p, now) || now - p.hand.lastSeen > p.hand.visibilityHold) continue
+    const projected = project(
+      p.hand.pose,
+      video.videoWidth,
+      video.videoHeight,
+      width,
+      height,
+      mirror.checked,
+    )
+    const region = handFocusRegion(projected, width, height)
+    if (region) regions.push(region)
+  }
+  return regions
+}
+handFocusToggle.onchange = () => {
+  if (handFocusToggle.checked) {
+    focusContext ??= handFocusCanvas.getContext('2d', { alpha: false })
+    if (!focusContext) {
+      handFocusToggle.checked = false
+      message('Hand focus is unavailable in this browser.')
+    }
+  }
+  lastFocusDraw = -Infinity
+  if (handFocusToggle.checked && session && focusContext) {
+    // Cover the camera synchronously on enable/start/switch. Keep the actual
+    // video playing for inference, without showing a raw startup frame.
+    focusContext.fillStyle = '#22242d'
+    focusContext.fillRect(0, 0, handFocusCanvas.width, handFocusCanvas.height)
+    handFocusCanvas.hidden = false
+  } else handFocusCanvas.hidden = true
+  schedule()
+}
+function drawFocus(now, width, height) {
+  if (!session || !handFocusToggle.checked || !focusContext) {
+    handFocusCanvas.hidden = true
+    return
+  }
+  const w = Math.max(2, Math.round(width)),
+    h = Math.max(2, Math.round(height))
+  const resized = handFocusCanvas.width !== w || handFocusCanvas.height !== h
+  if (resized) {
+    handFocusCanvas.width = w
+    handFocusCanvas.height = h
+  }
+  if (resized || handFocusCanvas.hidden || now - lastFocusDraw >= 33) {
+    drawHandFocus(focusContext, video, w, h, mirror.checked, handFocusRegions(w, h, now) || [])
+    handFocusCanvas.hidden = false
+    lastFocusDraw = now
+  }
+  schedule()
+}
 function draw(now) {
   animation = 0
   if (!render || camera.disabled) return
   const w = stage.clientWidth,
     h = stage.clientHeight
   if (!w || !h) return
+  drawFocus(now, w, h)
   const beatMs = stageCast.duo ? folkClock.sample(now) : null
   audio.autoBacking(
     !document.hidden &&
@@ -1097,6 +1159,8 @@ $('#reset').onclick = () => {
   $('#quality').value = 'Auto'
   $('#volume').value = 65
   $('#mute').checked = false
+  handFocusToggle.checked = false
+  handFocusToggle.onchange()
   $('#debug').checked = false
   $('#debug').onchange()
   for (const p of players) Object.assign(p, defaults(p.index))
@@ -1188,8 +1252,9 @@ $('#record-video').onclick = () => {
     recording = createRecording({
       stage,
       video,
-      puppet: $('canvas'),
+      puppet: $('#overlay canvas'),
       mirrored: () => mirror.checked,
+      handFocus: (width, height) => handFocusRegions(width, height),
       theatre: () => ({
         curtains: $('#curtains').checked,
         floor: $('#floor').checked,
@@ -1257,6 +1322,8 @@ function disconnect(preserveGreeting = false) {
   flip.hidden = true
   session?.dispose?.()
   session = null
+  handFocusCanvas.hidden = true
+  lastFocusDraw = -Infinity
   updateStageToolsPlacement()
   release(video.srcObject)
   video.srcObject = null
@@ -1346,6 +1413,7 @@ function onHands(hands, sourceWidth, sourceHeight, processingMs, sampleTime) {
     }
   }
   stage.classList.toggle('tracked', count > 0)
+  if (!count) lastFocusDraw = -Infinity
   updateCalibration()
   const hand = selected().hand
   const needsRoom = (p) => p.frame?.fit < 0.25 && p.frame?.hangDepth > 0.55 && !p.animation.active
@@ -1377,6 +1445,7 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     return message('Camera access requires HTTPS or localhost and a supported browser.')
   const current = {}
   session = current
+  if (handFocusToggle.checked) handFocusToggle.onchange()
   cameraSource.disabled = true
   clearHands(!!previous || !!recovering)
   message()
@@ -1486,7 +1555,7 @@ document.addEventListener('visibilitychange', () => {
   }
   updateVoiceUI()
 })
-const canvas = $('canvas')
+const canvas = $('#overlay canvas')
 canvas.addEventListener('webglcontextlost', (event) => {
   event.preventDefault()
   camera.disabled = true
@@ -1509,7 +1578,7 @@ window.addEventListener('pagehide', () => {
 })
 new ResizeObserver(schedule).observe(stage)
 try {
-  render = createPuppet($('canvas'))
+  render = createPuppet($('#overlay canvas'))
   for (const p of players) setPlayerCharacter(p, p.character)
   refresh()
 } catch {

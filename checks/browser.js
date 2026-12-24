@@ -1103,6 +1103,152 @@ try {
   assert.equal(await pg('#cast-label').innerText(), 'Street Star', 'rotation preserves chosen Solo mode')
   assert.ok(await pg('#modes').getByText('Duo', { exact: true }).isHidden())
   await phoneContext.close()
+  // Use a high-frequency synthetic camera stream to verify actual pixels in
+  // the optional hand-focus preview and exported video, never personal video.
+  const focusContext = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    permissions: ['camera'],
+  })
+  const focusPage = await focusContext.newPage()
+  await focusPage.addInitScript(installGestures)
+  await focusPage.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const pattern = document.createElement('canvas')
+      pattern.width = 640
+      pattern.height = 480
+      const ctx = pattern.getContext('2d')
+      const paint = () => {
+        for (let x = 0; x < pattern.width; x += 6) {
+          ctx.fillStyle = x % 12 ? '#f4f4f4' : '#080808'
+          ctx.fillRect(x, 0, 6, pattern.height)
+        }
+      }
+      paint()
+      const stream = pattern.captureStream(30)
+      const timer = setInterval(() => {
+        if (stream.getVideoTracks()[0].readyState === 'ended') return clearInterval(timer)
+        paint()
+      }, 33)
+      return stream
+    }
+    window.focusDetail = (canvas, coords) => {
+      const x = Math.max(1, Math.round(coords.x * canvas.width) - 24)
+      const y = Math.max(1, Math.round(coords.y * canvas.height) - 14)
+      const pixels = canvas.getContext('2d').getImageData(x, y, 48, 28).data
+      let variation = 0,
+        count = 0
+      for (let row = 0; row < 28; row++)
+        for (let i = 1; i < 48; i++) {
+          const p = (row * 48 + i) * 4
+          variation += Math.abs(pixels[p] - pixels[p - 4])
+          count++
+        }
+      return variation / count
+    }
+    window.focusCenter = () => {
+      const stage = document.querySelector('#stage')
+      const lines = [...document.querySelectorAll('#threads line')].slice(0, 5)
+      const xs = lines.map((p) => Number(p.getAttribute('x1')))
+      const ys = lines.map((p) => Number(p.getAttribute('y1')))
+      return {
+        x: (Math.min(...xs) + Math.max(...xs)) / 2 / stage.clientWidth,
+        y: (Math.min(...ys) + Math.max(...ys)) / 2 / stage.clientHeight,
+      }
+    }
+  })
+  await focusPage.goto(server.resolvedUrls.local[0] + 'studio.html')
+  const fg = (q) => focusPage.locator(q)
+  assert.ok(await fg('#hand-focus').isHidden(), 'background focus is opt-in Advanced')
+  assert.equal(await fg('#hand-focus').isChecked(), false)
+  assert.ok(await fg('#hand-focus-camera').isHidden())
+  await fg('#more-tools > summary').click()
+  await fg('#hand-focus').check()
+  await fg('#camera').click()
+  const focusFeed = async (kind, samples = 16) => {
+    const count = await focusPage.evaluate((kind) => {
+      window.gestureKind = kind
+      return window.gestureSamples
+    }, kind)
+    await focusPage.waitForFunction((n) => window.gestureSamples >= n, count + samples)
+  }
+  await focusFeed('open')
+  await focusPage.getByText('Tracking hand', { exact: true }).waitFor()
+  await focusFeed('soloRight', 16)
+  await fg('#hand-focus-camera').waitFor()
+  const previewStats = () =>
+    focusPage.evaluate(() => {
+      const canvas = document.querySelector('#hand-focus-camera')
+      const center = window.focusCenter()
+      return {
+        center,
+        hand: window.focusDetail(canvas, center),
+        background: window.focusDetail(canvas, { x: 0.06, y: 0.88 }),
+      }
+    })
+  const firstFocus = await previewStats()
+  assert.ok(
+    firstFocus.hand > 8 && firstFocus.hand > firstFocus.background * 2,
+    'tracked region retains stripe detail while background softens: ' + JSON.stringify(firstFocus),
+  )
+  await fg('#advanced > summary').click()
+  await fg('#fine-tune > summary').click()
+  await fg('#mirror').click()
+  await focusFeed('soloRight', 12)
+  const mirroredFocus = await previewStats()
+  assert.ok(
+    Math.abs(firstFocus.center.x + mirroredFocus.center.x - 1) < 0.04,
+    'focus region follows display mirroring',
+  )
+  assert.ok(mirroredFocus.hand > 8 && mirroredFocus.hand > mirroredFocus.background * 2)
+  // Export exactly the same camera crop/focus, with no editing guide pixels.
+  const readFocusRecording = async (center) => {
+    await fg('#record-video').click()
+    const previous = await focusPage.evaluate(() => window.gestureRecordingChunks)
+    await focusPage.waitForFunction((n) => window.gestureRecordingChunks > n, previous)
+    const prior = await fg('#download-recording').getAttribute('href')
+    await fg('#record-video').click()
+    await focusPage.waitForFunction((href) => {
+      const link = document.querySelector('#download-recording')
+      return !link.hidden && link.getAttribute('href') !== href
+    }, prior)
+    return focusPage.evaluate(async (center) => {
+      const player = document.createElement('video')
+      player.muted = true
+      player.src = document.querySelector('#download-recording').href
+      await new Promise((resolve, reject) => {
+        player.onloadedmetadata = resolve
+        player.onerror = reject
+      })
+      await player.play()
+      await new Promise((resolve) => player.requestVideoFrameCallback(resolve))
+      const canvas = document.createElement('canvas')
+      canvas.width = player.videoWidth
+      canvas.height = player.videoHeight
+      canvas.getContext('2d').drawImage(player, 0, 0)
+      player.pause()
+      return {
+        hand: window.focusDetail(canvas, center),
+        background: window.focusDetail(canvas, { x: 0.06, y: 0.88 }),
+      }
+    }, center)
+  }
+  const exportedFocus = await readFocusRecording(mirroredFocus.center)
+  assert.ok(
+    exportedFocus.hand > 6 && exportedFocus.hand > exportedFocus.background * 2,
+    'export retains focused detail without raw background: ' + JSON.stringify(exportedFocus),
+  )
+  await focusFeed('lost', 25)
+  const lossDetail = await focusPage.evaluate(
+    (center) => window.focusDetail(document.querySelector('#hand-focus-camera'), center),
+    mirroredFocus.center,
+  )
+  assert.ok(lossDetail < mirroredFocus.hand * 0.4, 'hand loss softens the former hand region')
+  const exportedLoss = await readFocusRecording(mirroredFocus.center)
+  assert.ok(exportedLoss.hand < exportedFocus.hand * 0.6, 'export after loss has no stale sharp region')
+  await fg('#hand-focus').uncheck()
+  assert.ok(await fg('#hand-focus-camera').isHidden())
+  await fg('#camera').click()
+  await focusContext.close()
   console.log('Browser checks passed')
 } finally {
   await browser?.close()

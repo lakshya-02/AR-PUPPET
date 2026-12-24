@@ -2,6 +2,18 @@ export const animationVersion = 1
 export const defaultTransition = 1000
 export const maximumKeyframes = 200
 
+// Pose files store normalized screen positions, rig-unit controls and
+// radians. These generous limits allow offscreen markers, enlarged poses
+// and wrapped rotations, but prevent finite JSON numbers from overflowing
+// during interpolation or conversion to scene coordinates.
+const positionLimit = 32
+const minimumScale = 0.000001
+const maximumScale = 8
+const angleLimit = 64 * Math.PI
+const controlLimit = 8
+const secondaryLimit = 8
+const maximumStageSize = 2 ** 24
+
 /**
  * @typedef {{x: number, y: number}} Point
  * @typedef {{x: number, y: number, scale: number, angle: number, side: number, markers: Point[]}} StageFrame
@@ -29,25 +41,28 @@ export function cloneSequence(sequence) {
  */
 export function capturePose(player, width, height, durationMs = defaultTransition) {
   if (!player.frame) throw new Error('There is no pose to capture.')
-  if (!(width > 0 && height > 0)) throw new Error('The stage has no usable size.')
+  checkStage(width, height)
   if (!Number.isInteger(durationMs) || durationMs < 250 || durationMs > 10000)
     throw new Error('Transition length must be between 250 and 10,000 ms.')
   if (player.frame.markers.length !== 5 || player.motion.length !== 5)
     throw new Error('The performer pose is incomplete.')
   const unit = Math.min(width, height)
-  return {
-    durationMs,
-    root: {
-      x: player.frame.x / width,
-      y: player.frame.y / height,
-      scale: player.frame.scale / unit,
-      angle: player.frame.angle,
-      side: player.frame.side,
+  return parseKeyframe(
+    {
+      durationMs,
+      root: {
+        x: player.frame.x / width,
+        y: player.frame.y / height,
+        scale: player.frame.scale / unit,
+        angle: player.frame.angle,
+        side: player.frame.side,
+      },
+      markers: player.frame.markers.map(({ x, y }) => ({ x: x / width, y: y / height })),
+      motion: player.motion.map(({ x, y }) => ({ x, y })),
+      secondary: selectSecondary(player.dynamics),
     },
-    markers: player.frame.markers.map(({ x, y }) => ({ x: x / width, y: y / height })),
-    motion: player.motion.map(({ x, y }) => ({ x, y })),
-    secondary: selectSecondary(player.dynamics),
-  }
+    0,
+  )
 }
 
 /** @param {SecondaryMotion} dynamics @returns {SecondaryMotion} */
@@ -79,7 +94,7 @@ export function keyframeTime(sequence, index) {
  */
 export function sampleSequence(sequence, timeMs, width, height) {
   if (!Number.isFinite(timeMs)) throw new Error('Playback time must be finite.')
-  if (!(width > 0 && height > 0)) throw new Error('The stage has no usable size.')
+  checkStage(width, height)
   if (!sequence.keyframes.length) return null
 
   const total = sequenceDuration(sequence)
@@ -165,24 +180,24 @@ function parseKeyframe(value, index) {
   )
     throw new Error(`${label} has an invalid transition length.`)
   const root = {
-    x: finite(value.root.x, `${label} root position`),
-    y: finite(value.root.y, `${label} root position`),
+    x: bounded(value.root.x, `${label} root position`, positionLimit),
+    y: bounded(value.root.y, `${label} root position`, positionLimit),
     scale: finite(value.root.scale, `${label} root scale`),
-    angle: finite(value.root.angle, `${label} root angle`),
+    angle: bounded(value.root.angle, `${label} root angle`, angleLimit),
     side: finite(value.root.side, `${label} root side`),
   }
-  if (!(root.scale > 0) || ![-1, 1].includes(root.side))
+  if (root.scale < minimumScale || root.scale > maximumScale || ![-1, 1].includes(root.side))
     throw new Error(`${label} has an invalid root transform.`)
   return {
     durationMs: value.durationMs,
     root,
-    markers: parsePoints(value.markers, `${label} markers`),
-    motion: parsePoints(value.motion, `${label} controls`),
+    markers: parsePoints(value.markers, `${label} markers`, positionLimit),
+    motion: parsePoints(value.motion, `${label} controls`, controlLimit),
     secondary: {
-      sway: finite(value.secondary.sway, `${label} secondary motion`),
-      bob: finite(value.secondary.bob, `${label} secondary motion`),
-      wobble: finite(value.secondary.wobble, `${label} secondary motion`),
-      nod: finite(value.secondary.nod, `${label} secondary motion`),
+      sway: bounded(value.secondary.sway, `${label} secondary motion`, secondaryLimit),
+      bob: bounded(value.secondary.bob, `${label} secondary motion`, secondaryLimit),
+      wobble: bounded(value.secondary.wobble, `${label} secondary motion`, secondaryLimit),
+      nod: bounded(value.secondary.nod, `${label} secondary motion`, secondaryLimit),
     },
   }
 }
@@ -190,14 +205,15 @@ function parseKeyframe(value, index) {
 /**
  * @param {unknown} value
  * @param {string} label
+ * @param {number} limit
  */
-function parsePoints(value, label) {
+function parsePoints(value, label, limit) {
   if (!Array.isArray(value) || value.length !== 5) throw new Error(`${label} must contain five points.`)
   return value.map((point) => {
     if (!isRecord(point)) throw new Error(`${label} contains an invalid point.`)
     return {
-      x: finite(point.x, label),
-      y: finite(point.y, label),
+      x: bounded(point.x, label, limit),
+      y: bounded(point.y, label, limit),
     }
   })
 }
@@ -207,6 +223,26 @@ function finite(value, label) {
   if (typeof value !== 'number' || !Number.isFinite(value))
     throw new Error(`${label} contains a non-finite value.`)
   return value
+}
+
+/** @param {unknown} value @param {string} label @param {number} limit */
+function bounded(value, label, limit) {
+  const n = finite(value, label)
+  if (Math.abs(n) > limit) throw new Error(`${label} is outside the supported range.`)
+  return n
+}
+
+/** @param {number} width @param {number} height */
+function checkStage(width, height) {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width < 1 ||
+    height < 1 ||
+    width > maximumStageSize ||
+    height > maximumStageSize
+  )
+    throw new Error('The stage has no usable size.')
 }
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */

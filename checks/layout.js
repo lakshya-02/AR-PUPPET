@@ -441,7 +441,7 @@ async function check(type) {
       assert.ok(await $('#import').isHidden())
       await p.evaluate(() => {
         window.loss = document
-          .querySelector('canvas')
+          .querySelector('#overlay canvas')
           .getContext('webgl2')
           .getExtension('WEBGL_lose_context')
         window.loss.loseContext()

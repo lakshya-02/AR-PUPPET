@@ -1,3 +1,5 @@
+import { drawHandFocus } from './hand-focus.js'
+
 const frameInterval = 1000 / 30
 const background = '#22242d'
 const supportedTypes = [
@@ -34,6 +36,7 @@ function drawCover(context, source, width, height) {
   )
 }
 
+/** @typedef {import('./hand-focus.js').HandFocusRegion} HandFocusRegion */
 /** @typedef {{curtains: boolean, floor: boolean, warm: boolean, live: boolean, dark: boolean}} TheatreStyle */
 
 /** @param {CanvasRenderingContext2D} context @param {number} width @param {number} height @param {TheatreStyle} style */
@@ -109,9 +112,9 @@ function drawTheatre(context, width, height, style) {
 
 /**
  * @param {CanvasRenderingContext2D} context
- * @param {{width: number, height: number, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: boolean, theatre?: TheatreStyle}} sources
+ * @param {{width: number, height: number, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: boolean, theatre?: TheatreStyle, handFocus?: HandFocusRegion[] | null}} sources
  */
-export function drawComposite(context, { width, height, video, puppet, mirrored, theatre }) {
+export function drawComposite(context, { width, height, video, puppet, mirrored, theatre, handFocus }) {
   context.fillStyle = background
   if (theatre?.warm && !theatre.live) {
     const warm = context.createRadialGradient(
@@ -127,7 +130,13 @@ export function drawComposite(context, { width, height, video, puppet, mirrored,
     context.fillStyle = warm
   }
   context.fillRect(0, 0, width, height)
-  if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+  const hasCamera = video.readyState >= 2 && video.videoWidth && video.videoHeight
+  if (hasCamera && handFocus != null) {
+    // Both preview and export use the same focus policy. An empty region
+    // list intentionally keeps the entire camera softened during hand loss.
+    // Never fall through to unfiltered camera pixels while focus is enabled.
+    drawHandFocus(context, video, width, height, mirrored, handFocus)
+  } else if (hasCamera) {
     if (mirrored) {
       context.save()
       context.translate(width, 0)
@@ -145,10 +154,10 @@ function codec() {
 }
 
 /**
- * @param {{stage: HTMLElement, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: () => boolean, theatre?: () => TheatreStyle, audio?: {stream: MediaStream, release: () => void} | null}} options
+ * @param {{stage: HTMLElement, video: HTMLVideoElement, puppet: HTMLCanvasElement, mirrored: () => boolean, theatre?: () => TheatreStyle, handFocus?: (width:number,height:number)=>HandFocusRegion[] | null, audio?: {stream: MediaStream, release: () => void} | null}} options
  * @returns {{mimeType: string, start: () => Promise<Blob>, stop: () => Promise<Blob>, cancel: () => void, capture: (now: number) => void}}
  */
-export function createRecording({ stage, video, puppet, mirrored, theatre, audio }) {
+export function createRecording({ stage, video, puppet, mirrored, theatre, handFocus, audio }) {
   if (
     typeof MediaRecorder !== 'function' ||
     typeof HTMLCanvasElement.prototype.captureStream !== 'function'
@@ -259,6 +268,7 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
           puppet,
           mirrored: mirrored(),
           theatre: theatre?.(),
+          handFocus: handFocus?.(width, height) ?? null,
         })
         recorder.start(1000)
         lastDraw = now
@@ -272,6 +282,7 @@ export function createRecording({ stage, video, puppet, mirrored, theatre, audio
           puppet,
           mirrored: mirrored(),
           theatre: theatre?.(),
+          handFocus: handFocus?.(width, height) ?? null,
         })
         lastDraw = now
       }
