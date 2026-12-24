@@ -23,3 +23,7 @@ Interpretation:
 - Usable hands but no control: inspect calibration, render state, and the interval between valid observations.
 
 For an optional local regression using a consenting or synthetic two-hand Y4M fixture and a PNG from the same fixture, build first and run `node checks/ios-tracking.js` with `PUPPET_CAMERA` and `PUPPET_HAND_IMAGE` set to their absolute paths. This exercises the actual MediaPipe model on Chromium desktop, Android and iOS user-agent profiles, injected stalled-frame metadata, restart and mode/viewport changes. Playwright WebKit on Windows can exercise the real WASM model on a fixture image, but does not expose native iOS camera capture; a physical iPad/iPhone Safari and Chrome test remains required. Fixtures stay local and should not be committed.
+
+### Physical verification — 24 December 2026
+
+The tracking repair is implemented in `7f350d7` and was served by the production Vercel build `dpl_DT5fDYrafW1nYHqFaXpMzKXdiczG`. Lakshya confirmed successful live hand tracking on both his physical iPad and iPhone 14 during a call after the deployment. This verifies the reported no-hand tracking symptom is resolved on those devices. Exact browser versions, front/rear camera variants and long-duration thermal tests were not recorded; the broader device checklist above remains open. No failing device trace was captured before the repair, so the precise triggering failure is not established.
