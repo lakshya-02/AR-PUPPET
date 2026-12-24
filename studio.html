@@ -71,6 +71,10 @@
         <div id="stage-caption">
           <div id="status" role="status">Camera off</div>
           <small id="mode-guide">Move any finger to play.</small>
+          <button id="tracking-info" type="button" aria-expanded="false" aria-controls="metrics" hidden>
+            Tracking info
+          </button>
+          <pre id="metrics" hidden></pre>
         </div>
         <button id="flip" hidden aria-label="Switch camera">
           <svg viewBox="0 0 24 24">
@@ -84,7 +88,6 @@
           </svg>
         </button>
         <output id="note" hidden aria-live="polite"></output>
-        <pre id="metrics" hidden></pre>
         <div id="notice" role="alert" hidden></div>
       </section>
       <div id="mobile-stage-tools" hidden></div>

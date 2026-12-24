@@ -76,11 +76,22 @@ let frames = 0,
   trackingMs = 0,
   physicsMs = 0,
   since = 0,
-  debugTimer
+  debugTimer,
+  lastTrackingReport = ''
+const trackingInfo = $('#tracking-info')
+trackingInfo.onclick = () => {
+  $('#debug').checked = !$('#debug').checked
+  $('#debug').onchange()
+}
 $('#debug').onchange = () => {
   clearInterval(debugTimer)
   metrics.hidden = !$('#debug').checked
+  trackingInfo.setAttribute('aria-expanded', String(!metrics.hidden))
   if (metrics.hidden) return
+  if (!session && lastTrackingReport) {
+    metrics.textContent = lastTrackingReport
+    return
+  }
   since = performance.now()
   frames = detections = trackingMs = physicsMs = 0
   metrics.textContent = 'Measuring…'
@@ -88,8 +99,9 @@ $('#debug').onchange = () => {
 }
 function report() {
   const now = performance.now()
-  const seconds = (now - since) / 1000
+  const seconds = Math.max(0.001, (now - since) / 1000)
   const count = stageCast.cast.filter((p) => p.hand.tracking).length
+  const track = video.srcObject?.getVideoTracks?.()[0]
   metrics.textContent = [
     (frames / seconds).toFixed(1) + ' FPS · ' + (detections / seconds).toFixed(1) + ' Hz tracking',
     (trackingMs / Math.max(1, detections)).toFixed(1) + ' ms capture + inference',
@@ -100,7 +112,10 @@ function report() {
       video.videoHeight +
       ' | ready ' +
       video.readyState +
-      (video.paused ? ' paused' : ' playing'),
+      (video.paused ? ' paused' : ' playing') +
+      ' | time ' +
+      video.currentTime.toFixed(1) +
+      (track ? ' | track ' + track.readyState + (track.muted ? ' muted' : '') : ''),
     rawHands + ' raw / ' + usableHands + ' usable observations',
     count + ' hands · ' + (physicsMs / Math.max(1, frames)).toFixed(3) + ' ms physics',
     ...stageCast.cast.map(
@@ -430,7 +445,7 @@ function handFocusRegions(width, height, now = performance.now()) {
   const regions = []
   if (!session || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return regions
   for (const p of stageCast.cast) {
-    if (!liveTracked(p, now) || now - p.hand.lastSeen > p.hand.visibilityHold) continue
+    if (!liveTracked(p, now) || now - p.hand.lastSeen > Math.min(p.hand.visibilityHold, 320)) continue
     const projected = project(
       p.hand.pose,
       video.videoWidth,
@@ -1352,7 +1367,12 @@ function stop(error) {
   folkClock.reset()
   if (recording) void stopRecording()
   stopAudio()
+  if (error && session) {
+    report()
+    lastTrackingReport = metrics.textContent
+  } else lastTrackingReport = ''
   disconnect()
+  trackingInfo.hidden = !lastTrackingReport
   $('#debug').checked = false
   $('#debug').onchange()
   for (const player of players) if (player.assist !== 'Auto dance') player.assist = 'Manual'
@@ -1461,8 +1481,13 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     return message('Camera access requires HTTPS or localhost and a supported browser.')
   const current = {}
   cameraDiagnostic = 'camera: requesting permission'
+  lastTrackingReport = ''
+  trackingInfo.hidden = false
+  since = performance.now()
+  frames = detections = trackingMs = physicsMs = 0
   rawHands = usableHands = 0
   session = current
+  if ($('#debug').checked) $('#debug').onchange()
   if (handFocusToggle.checked) handFocusToggle.onchange()
   cameraSource.disabled = true
   clearHands(!!previous || !!recovering)

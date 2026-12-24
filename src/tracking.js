@@ -165,6 +165,10 @@ function adaptiveAlpha(dt, tau, smoothing, motion, quiet, fast) {
   return 1 - Math.exp(-dt / agileTau)
 }
 
+// Keep calibration continuity for slow but consecutive inference results, not
+// for an indefinitely stalled camera or missing-hand result.
+const MAX_VALID_OBSERVATION_GAP = 900
+
 export class Tracker {
   pose = null
   neutral = null
@@ -177,7 +181,14 @@ export class Tracker {
   sampleInterval = null
 
   get visibilityHold() {
-    return clamp((this.sampleInterval ?? 0) * 1.6, 150, 320)
+    const interval = this.sampleInterval ?? 0
+    const ordinaryHold = clamp(interval * 1.6, 150, 320)
+    // Slow synchronous inference can take longer than the original fade.
+    // Allow one measured observation interval plus a little jitter, bounded
+    // at 900ms. Explicit absence returns immediately to the ordinary hold.
+    return this.tracking && interval > 320
+      ? Math.max(ordinaryHold, Math.min(MAX_VALID_OBSERVATION_GAP, interval + 80))
+      : ordinaryHold
   }
 
   opacity(now) {
@@ -195,24 +206,39 @@ export class Tracker {
     const prev = this.pose
     const switched = prev && next && next.side !== prev.side
     const interval = now - this.lastSeen
-    // Learn only consecutive valid observations; a real disappearance or a
-    // long pause must not inflate the grace period.
-    if (this.tracking && next && !switched && interval > 0 && interval <= 320)
+    // Learn only consecutive valid observations, including sustained slow CPU
+    // inference; a real disappearance or a long pause must not inflate it.
+    const continuous =
+      this.tracking &&
+      next &&
+      !switched &&
+      interval > 0 &&
+      interval <= MAX_VALID_OBSERVATION_GAP &&
+      // Do not infer a slow cadence from an isolated long gap followed by a
+      // large pose jump or an unfinished recovery after a missing hand.
+      (interval <= 320 ||
+        this.sampleInterval > 320 ||
+        (!this.recovering && prev && distance(prev, next) <= Math.max(1, prev.scale) * 0.35))
+    if (continuous)
       this.sampleInterval =
         this.sampleInterval === null ? interval : mix(this.sampleInterval, interval, 0.3)
     const expired = this.opacity(now) === 0
     if (!next || (switched && !expired)) {
       this.tracking = false
       this.stable = 0
+      if (this.sampleInterval > 320) this.sampleInterval = null
       return
     }
+    // Display opacity may expire before a slow valid inference arrives. Do
+    // not restart calibration on that alone, but do reset after actual loss,
+    // a changed hand or a gap beyond the bounded continuity window.
+    if (!continuous) this.stable = 0
     if (expired) {
       if (switched) {
         this.neutral = null
         this.neutralOrientation = null
         this.sampleInterval = null
       }
-      this.stable = 0
       this.recovering = false
       this.pose = next
     } else {

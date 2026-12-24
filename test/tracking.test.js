@@ -536,6 +536,53 @@ test('slow mobile inference keeps valid tracking opaque but true loss remains bo
   assert.equal(tracker.opacity(1800), 1)
 })
 
+test('steady valid palms still calibrate at 600–800ms CPU inference cadence', () => {
+  const pose = read(hand())
+  for (const interval of [600, 800]) {
+    const tracker = new Tracker()
+    for (let i = 0; i < 5; i++) tracker.update(pose, i * interval, 0.35)
+    assert.ok(tracker.neutral, 'slow valid observations must complete calibration')
+    assert.equal(tracker.tracking, true)
+    assert.equal(tracker.recovering, false)
+    assert.ok(tracker.visibilityHold >= interval && tracker.visibilityHold <= 900)
+    assert.equal(tracker.opacity(tracker.lastSeen + interval - 1), 1)
+    assert.equal(tracker.opacity(tracker.lastSeen + 1220), 0, 'silent stream still fades')
+  }
+})
+
+test('slow calibration does not accumulate across empty, switched, or long missing observations', () => {
+  const pose = read(hand())
+  for (const interval of [600, 800]) {
+    const tracker = new Tracker()
+    for (let i = 0; i < 3; i++) tracker.update(pose, i * interval, 0.35)
+    assert.equal(tracker.stable, 3)
+    tracker.update(null, 2 * interval + 50, 0.35)
+    assert.equal(tracker.tracking, false)
+    assert.equal(tracker.stable, 0)
+    assert.equal(tracker.opacity(tracker.lastSeen + 650), 0, 'explicit absence uses ordinary fade')
+    for (let i = 3; i <= 6; i++) tracker.update(pose, i * interval, 0.35)
+    assert.equal(tracker.stable, 4)
+    assert.equal(tracker.neutral, null)
+    tracker.update(pose, 7 * interval, 0.35)
+    assert.ok(tracker.neutral)
+
+    const opposite = read(hand(0, 0, 1, -1))
+    tracker.update(opposite, 7 * interval + 50, 0.35)
+    assert.equal(tracker.tracking, false)
+    assert.equal(tracker.stable, 0)
+    tracker.update(opposite, 7 * interval + 1000, 0.35)
+    assert.equal(tracker.neutral, null, 'new hand needs its own calibration')
+    assert.equal(tracker.pose.side, -1)
+  }
+
+  const tracker = new Tracker()
+  for (let i = 0; i < 3; i++) tracker.update(pose, 600 * i, 0.35)
+  assert.equal(tracker.stable, 3)
+  tracker.update(pose, 2201, 0.35)
+  assert.equal(tracker.stable, 1, 'gap over bounded observation continuity resets progress')
+  assert.equal(tracker.neutral, null)
+})
+
 test('close rear-camera portrait wrist near the bottom still reveals the upright doll; horizontal freefall respects room', () => {
   for (const [width, height] of [
     [390, 420],

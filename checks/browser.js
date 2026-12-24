@@ -535,6 +535,9 @@ try {
     await page.waitForFunction(
       () => document.querySelector('#status').innerText.match(/Tracking/g)?.length === 2,
     )
+    await page.waitForFunction(() =>
+      document.querySelector('#metrics').textContent.includes('2 raw / 2 usable'),
+    )
     if (!(await $('#advanced').evaluate((d) => d.open))) await $('#advanced > summary').click()
     await $('#calibrate').click()
     const x = Number(await $('#threads line').first().getAttribute('x1'))
@@ -604,6 +607,9 @@ try {
   await page.route('**/hand_landmarker.task', (r) => r.abort())
   await $('#camera').click()
   await page.getByText(/Hand tracking failed/).waitFor()
+  await $('#tracking-info').click()
+  assert.match(await $('#metrics').innerText(), /main\/model-init|worker\/failure/)
+  assert.equal(await $('#tracking-info').getAttribute('aria-expanded'), 'true')
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null)
   await page.unroute('**/hand_landmarker.task')
   expectModelAbort = false

@@ -10,3 +10,16 @@ Record build, browser and OS, camera type, display refresh, resolution, quality 
 - [ ] Verify guitar attack, cooldown, pinch, rearming, plucked notes, speaker latency and audio interruptions with real hands. Test accompaniment and mute. Check Stop silences everything.
 - [ ] Replace trusted textured models repeatedly. Check GPU usage, responsiveness, recovery from resource pressure and invalid imports.
 - [ ] Review keyboard, zoom, forced colors, VoiceOver and TalkBack, including permission recovery and expanded stage. Verify privacy controls and same-origin requests on the published URL.
+
+## iOS/iPadOS tracking diagnostics
+
+If the camera preview opens but puppets do not respond, tap **Tracking info** on the stage. The overlay shows local tracker Hz, input source (canvas or direct video), callback loop (rVFC or RAF), video dimensions and readiness, raw and usable hand counts, and tracked seats. If camera/model startup fails, the last diagnostic stays available behind the same button. Copy only these text counters and the browser/OS version; never send camera frames, device IDs, or raw landmarks.
+
+Interpretation:
+
+- Zero Hz with a live, playing video: frame scheduling, source readiness, or inference has stalled.
+- Nonzero Hz and zero raw hands: inference is running, but the model has not returned hands for that source.
+- Raw hands above zero but fewer usable hands: the measured pose did not pass the existing shape checks.
+- Usable hands but no control: inspect calibration, render state, and the interval between valid observations.
+
+For an optional local regression using a consenting or synthetic two-hand Y4M fixture and a PNG from the same fixture, build first and run `node checks/ios-tracking.js` with `PUPPET_CAMERA` and `PUPPET_HAND_IMAGE` set to their absolute paths. This exercises the actual MediaPipe model on Chromium desktop, Android and iOS user-agent profiles, injected stalled-frame metadata, restart and mode/viewport changes. Playwright WebKit on Windows can exercise the real WASM model on a fixture image, but does not expose native iOS camera capture; a physical iPad/iPhone Safari and Chrome test remains required. Fixtures stay local and should not be committed.

@@ -26,13 +26,14 @@ export function trackOnMain(
   let active = true,
     busy = false,
     callback = 0,
-    lastFrame = -1,
     lastRun = -Infinity
+  /** @type {string | null} */
+  let lastFrame = null
   let width = 0,
     height = 0,
     limit = 2
   let direct = false,
-    directUnavailable = false,
+    directRetryAt = -Infinity,
     misses = 0
   /** @type {Detector | null} */
   let detector = null
@@ -42,7 +43,21 @@ export function trackOnMain(
   let frameWait = 0,
     firstFrameWait = 0,
     generation = 0,
-    received = false
+    received = false,
+    lastProgressAt = performance.now()
+  /** @type {string | null} */
+  let observedFrame = null
+  /** @type {string | null} */
+  let reportedSource = null
+  /** @param {string} reason */
+  const switchToRaf = (reason) => {
+    if (!active || !rvfc) return
+    clearTimeout(frameWait)
+    video.cancelVideoFrameCallback(callback)
+    rvfc = false
+    diagnostic(reason)
+    next()
+  }
   const next = () => {
     if (!active) return
     const currentGeneration = ++generation
@@ -61,10 +76,7 @@ export function trackOnMain(
       // both callbacks concurrently.
       frameWait = setTimeout(() => {
         if (!active || generation !== currentGeneration) return
-        video.cancelVideoFrameCallback(callback)
-        rvfc = false
-        diagnostic('main: frame callback fallback')
-        next()
+        switchToRaf('main: frame callback fallback')
       }, 600)
     } else callback = requestAnimationFrame((now) => run(now, undefined))
   }
@@ -98,6 +110,23 @@ export function trackOnMain(
     next()
     const now = performance.now()
     const time = metadata?.mediaTime ?? video.currentTime
+    // Frame callbacks can arrive with a frozen mediaTime. Prefer the actual
+    // presented-frame counter; when neither signal advances, migrate once to
+    // the bounded playback-clock loop instead of silently dropping all frames.
+    const frameKey =
+      metadata && Number.isFinite(metadata.presentedFrames)
+        ? 'presented:' + metadata.presentedFrames
+        : 'time:' + time
+    if (frameKey !== observedFrame) {
+      observedFrame = frameKey
+      lastProgressAt = now
+    } else if (now - lastProgressAt >= 600 && rvfc) {
+      switchToRaf('main: frame clock fallback')
+      return
+    } else if (received && now - lastProgressAt >= 10000) {
+      fail('main/frame-stalled')
+      return
+    }
     // The fallback is synchronous inference on the UI thread: cap to 15
     // frames/s, never catch up, and never process the same frame twice.
     if (
@@ -105,7 +134,7 @@ export function trackOnMain(
       !context ||
       busy ||
       now - lastRun < 1000 / 15 ||
-      time === lastFrame ||
+      frameKey === lastFrame ||
       video.readyState < 2 ||
       !video.videoWidth ||
       !video.videoHeight
@@ -113,7 +142,7 @@ export function trackOnMain(
       return
     const current = detector
     busy = true
-    lastFrame = time
+    lastFrame = frameKey
     lastRun = now
     try {
       const numHands = count()
@@ -141,13 +170,15 @@ export function trackOnMain(
       } catch (error) {
         if (direct) {
           direct = false
-          directUnavailable = true
+          reportedSource = null
+          directRetryAt = now + 2000
           misses = 0
-          diagnostic('main: canvas input (direct unsupported)')
+          diagnostic('main: canvas input (direct retry pending)')
           return
         }
-        if (directUnavailable) throw error
+        if (now < directRetryAt) throw error
         direct = true
+        reportedSource = null
         misses = 0
         diagnostic('main: direct video fallback')
         return
@@ -160,12 +191,17 @@ export function trackOnMain(
       if (!received) {
         received = true
         clearTimeout(firstFrameWait)
-        diagnostic(direct ? 'main: inference running (video)' : 'main: inference running (canvas)')
+      }
+      const source = (direct ? 'video' : 'canvas') + (rvfc ? '/rVFC' : '/RAF')
+      if (reportedSource !== source) {
+        reportedSource = source
+        diagnostic('main: inference running (' + source + ')')
       }
       result(hands, width, height, performance.now() - sampleTime, sampleTime)
       if (hands.length) misses = 0
-      else if (!directUnavailable && ++misses >= 12) {
+      else if (++misses >= 12 && now >= directRetryAt) {
         direct = !direct
+        reportedSource = null
         misses = 0
         diagnostic(direct ? 'main: probing direct video' : 'main: probing canvas')
       }

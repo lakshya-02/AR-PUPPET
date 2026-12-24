@@ -298,6 +298,7 @@ button:disabled:not(.dot) {
 #stage.clean-preview #hint,
 #stage.clean-preview #note,
 #stage.clean-preview #metrics,
+#stage.clean-preview #tracking-info,
 #stage.clean-preview #shadow {
   visibility: hidden;
 }
@@ -592,18 +593,27 @@ dialog form {
 #stage.expanded ~ aside {
   visibility: hidden;
 }
+#tracking-info {
+  pointer-events: auto;
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
 #metrics {
-  position: absolute;
-  left: 10px;
-  top: 63px;
+  position: static;
   margin: 0;
   background: #16172ee8;
   color: white;
   padding: 9px 12px;
   border-radius: 9px;
   font: 12px/1.55 monospace;
-  pointer-events: none;
-  max-width: 94%;
+  pointer-events: auto;
+  user-select: text;
+  max-width: 100%;
+  max-height: 38dvh;
+  overflow: auto;
   white-space: pre-wrap;
 }
 

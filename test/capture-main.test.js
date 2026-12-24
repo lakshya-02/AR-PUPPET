@@ -125,10 +125,13 @@ function fixture(t) {
     received,
     settings,
     counts: () => ({ ready, clears, errors, closes, cancelled, detects, draws }),
-    async tick(t, mediaTime) {
+    async tick(t, mediaTime, currentTime = mediaTime, presentedFrames) {
       now = t
-      video.currentTime = mediaTime
-      await callback(t, { mediaTime })
+      video.currentTime = currentTime
+      await callback(t, { mediaTime, presentedFrames })
+    },
+    setNow(t) {
+      now = t
     },
     setCount(n) {
       count = n
@@ -294,4 +297,136 @@ test('twelve empty canvas results probe direct video without double inference or
   assert.equal(f.received.length, 14)
   assert.equal(f.received.at(-1)[0].length, 1)
   assert.ok(phases.includes('main: probing direct video'))
+})
+
+test('advancing camera playback recovers when rVFC repeats the same media time', async (t) => {
+  const f = fixture(t)
+  const diagnostics = []
+  let raf
+  const descriptors = ['requestAnimationFrame', 'cancelAnimationFrame'].map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(globalThis, name),
+  ])
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (fn) => ((raf = fn), 999),
+  })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} })
+  const stop = trackOnMain(
+    ...f.args,
+    async () => f.value,
+    (phase) => diagnostics.push(phase),
+  )
+  t.after(() => {
+    stop()
+    for (const [name, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete globalThis[name]
+    }
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  // Metadata repeats, but a camera clock and actual playback continue.
+  await f.tick(0, 0)
+  for (let i = 1; i <= 10 && !raf; i++) await f.tick(i * 70, 0, i * 0.07)
+  assert.ok(raf, 'switch to a bounded fallback rather than silently skipping every frame')
+  f.video.currentTime = 0.8
+  await raf(800)
+  assert.equal(f.received.length, 2)
+  assert.ok(diagnostics.some((value) => value.includes('frame clock fallback')))
+  stop()
+})
+
+test('a transient direct video input error does not permanently disable the viable source', async (t) => {
+  const f = fixture(t)
+  let direct = 0,
+    canvas = 0
+  f.value.detectForVideo = (input) => {
+    if (input === f.video) {
+      direct++
+      if (direct === 1) throw new DOMException('transient video texture error', 'InvalidStateError')
+      return {
+        landmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+        handedness: [[{ categoryName: 'Right', score: 0.9 }]],
+      }
+    }
+    canvas++
+    return { landmarks: [], handedness: [] }
+  }
+  const stop = trackOnMain(...f.args, async () => f.value)
+  t.after(stop)
+  await new Promise((resolve) => setImmediate(resolve))
+  for (let i = 0; i < 75; i++) await f.tick(i * 70, i * 0.07)
+  assert.ok(direct >= 2, 'retry the alternate input after a bounded cooldown')
+  assert.ok(
+    f.received.some(([hands]) => hands.length === 1),
+    'usable fallback source eventually produces observations',
+  )
+  assert.ok(canvas >= 12)
+  assert.equal(f.counts().errors, 0)
+})
+
+test('increasing presented frame counters work even when mediaTime is unchanged', async (t) => {
+  const f = fixture(t)
+  const stop = trackOnMain(...f.args, async () => f.value)
+  t.after(stop)
+  await new Promise((resolve) => setImmediate(resolve))
+  await f.tick(0, 0, 0, 1)
+  await f.tick(70, 0, 0.07, 2)
+  await f.tick(140, 0, 0.14, 2)
+  await f.tick(210, 0, 0.21, 3)
+  assert.equal(f.received.length, 3)
+  assert.equal(f.counts().errors, 0)
+})
+
+test('source dimensions can change during a live session without stale hand coordinates', async (t) => {
+  const f = fixture(t)
+  const stop = trackOnMain(...f.args, async () => f.value)
+  t.after(stop)
+  await new Promise((resolve) => setImmediate(resolve))
+  await f.tick(0, 0)
+  f.video.videoWidth = 480
+  f.video.videoHeight = 640
+  await f.tick(80, 0.08)
+  assert.deepEqual(
+    f.received.map((result) => result.slice(1, 3)),
+    [
+      [640, 480],
+      [480, 640],
+    ],
+  )
+  assert.equal(f.counts().clears, 2)
+})
+
+test('a stalled frame source after successful inference reports failure and closes rather than silently waiting', async (t) => {
+  const f = fixture(t)
+  let raf, failure
+  const descriptors = ['requestAnimationFrame', 'cancelAnimationFrame'].map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(globalThis, name),
+  ])
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (fn) => ((raf = fn), 999),
+  })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} })
+  f.args[5] = (reason) => {
+    failure = reason
+  }
+  const stop = trackOnMain(...f.args, async () => f.value)
+  t.after(() => {
+    stop()
+    for (const [name, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete globalThis[name]
+    }
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  await f.tick(0, 0)
+  await f.tick(610, 0)
+  assert.ok(raf)
+  f.setNow(11000)
+  await raf(11000)
+  assert.equal(failure, 'main/frame-stalled')
+  assert.equal(f.counts().closes, 1)
+  assert.equal(f.received.length, 1)
 })
