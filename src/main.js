@@ -5,7 +5,7 @@ import { keyframeTime, parseSequence, sampleSequence, sequenceDuration } from '.
 import { Timeline } from './timeline.js'
 import { SoloPop, popBeatMs } from './pop.js'
 import { drawHandFocus, handFocusRegion } from './hand-focus.js'
-import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from './stage-cast.js'
+import { StageCast, releasedCharacter, defaultCharacter, phoneProfile } from './stage-cast.js'
 import { createRecording } from './recording.js'
 import { createVoiceController, voiceBlockReason } from './voice.js'
 import { Quality } from './quality.js'
@@ -68,6 +68,9 @@ const audio = new AudioEngine()
 const folkClock = new FolkClock()
 const popClock = new FolkClock()
 const soloPop = new SoloPop()
+let cameraDiagnostic = 'camera: idle',
+  rawHands = 0,
+  usableHands = 0
 let frames = 0,
   detections = 0,
   trackingMs = 0,
@@ -90,6 +93,15 @@ function report() {
   metrics.textContent = [
     (frames / seconds).toFixed(1) + ' FPS · ' + (detections / seconds).toFixed(1) + ' Hz tracking',
     (trackingMs / Math.max(1, detections)).toFixed(1) + ' ms capture + inference',
+    cameraDiagnostic +
+      ' | ' +
+      video.videoWidth +
+      'x' +
+      video.videoHeight +
+      ' | ready ' +
+      video.readyState +
+      (video.paused ? ' paused' : ' playing'),
+    rawHands + ' raw / ' + usableHands + ' usable observations',
     count + ' hands · ' + (physicsMs / Math.max(1, frames)).toFixed(3) + ' ms physics',
     ...stageCast.cast.map(
       (p) =>
@@ -117,7 +129,7 @@ const preview = [
 const neutral = preview.map(([x, y]) => ({ x: x / 3, y: y / 3 }))
 
 function defaults(index) {
-  const character = soloCharacter(index)
+  const character = defaultCharacter(index)
   return {
     index,
     parts: null,
@@ -1357,6 +1369,8 @@ function onHands(hands, sourceWidth, sourceHeight, processingMs, sampleTime) {
   detections++
   trackingMs += processingMs
   const poses = observations(hands, sourceWidth, sourceHeight)
+  rawHands = hands.length
+  usableHands = poses.length
   const now = performance.now()
   const matches = assign(
     players.map((p) => p.hand),
@@ -1414,6 +1428,8 @@ function onHands(hands, sourceWidth, sourceHeight, processingMs, sampleTime) {
   }
   stage.classList.toggle('tracked', count > 0)
   if (!count) lastFocusDraw = -Infinity
+  if (!count && stageCast.phone)
+    $('#mode-guide').textContent = 'Keep the entire open hand and wrist in view.'
   updateCalibration()
   const hand = selected().hand
   const needsRoom = (p) => p.frame?.fit < 0.25 && p.frame?.hangDepth > 0.55 && !p.animation.active
@@ -1444,6 +1460,8 @@ async function start(previous = null, recovering = null, deviceId = null, side =
   if (!navigator.mediaDevices?.getUserMedia)
     return message('Camera access requires HTTPS or localhost and a supported browser.')
   const current = {}
+  cameraDiagnostic = 'camera: requesting permission'
+  rawHands = usableHands = 0
   session = current
   if (handFocusToggle.checked) handFocusToggle.onchange()
   cameraSource.disabled = true
@@ -1474,12 +1492,30 @@ async function start(previous = null, recovering = null, deviceId = null, side =
     preferredDeviceId = current.id || ''
     mirror.checked = mirrors[preferred]
     refresh()
+    cameraDiagnostic = 'camera: stream acquired'
+    video.muted = true
+    video.defaultMuted = true
+    video.playsInline = true
     video.srcObject = stream
     stream.getVideoTracks()[0].onended = () => {
       if (session === current) stop('Camera disconnected. Reconnect it and start again.')
     }
-    await video.play()
+    let playDeadline
+    try {
+      await Promise.race([
+        video.play(),
+        new Promise((_, reject) => {
+          playDeadline = setTimeout(
+            () => reject(new DOMException('Video start stalled', 'TimeoutError')),
+            10000,
+          )
+        }),
+      ])
+    } finally {
+      clearTimeout(playDeadline)
+    }
     if (session !== current) return
+    cameraDiagnostic = 'camera: video started'
     stage.classList.remove('camera-transition')
     status.textContent = 'Loading hand tracker'
     current.dispose = track(
@@ -1512,8 +1548,15 @@ async function start(previous = null, recovering = null, deviceId = null, side =
       (hands, width, height, processingMs, sampleTime) => {
         if (session === current) onHands(hands, width, height, processingMs, sampleTime)
       },
-      () => {
-        if (session === current) stop('Hand tracking failed. Check your connection and start again.')
+      (reason) => {
+        if (session === current) {
+          cameraDiagnostic = reason || 'tracker: failed'
+          stop('Hand tracking failed. Check your connection and start again. (' + cameraDiagnostic + ')')
+        }
+      },
+      () => import('./landmarks-main.js').then((module) => module.createMainDetector()),
+      (phase) => {
+        if (session === current) cameraDiagnostic = phase
       },
     )
   } catch (e) {
@@ -1529,6 +1572,8 @@ async function start(previous = null, recovering = null, deviceId = null, side =
       OverconstrainedError: 'Selected camera unavailable. Choose another camera and try again.',
       NotFoundError: 'No camera found. Connect a webcam and try again.',
       NotReadableError: 'Camera unavailable. Close other apps using it and try again.',
+      TimeoutError:
+        'Camera stream did not start. Close other camera apps or restart Safari and try again.',
     }
     stop(errors[e.name] || 'Could not start the camera. Check browser permissions and try again.')
   }

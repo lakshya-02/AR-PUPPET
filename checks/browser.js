@@ -23,8 +23,13 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
   const errors = []
+  let expectModelAbort = false
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text().slice(0, 260))
+    const expectedAbort =
+      expectModelAbort &&
+      m.text() === 'Failed to load resource: net::ERR_FAILED' &&
+      m.location().url === server.resolvedUrls.local[0] + 'hand_landmarker.task'
+    if (m.type() === 'error' && !expectedAbort) errors.push(m.text().slice(0, 260))
   })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('request', (request) =>
@@ -101,10 +106,11 @@ try {
   assert.match((await studioResponse).headers()['permissions-policy'], /microphone=\(self\)/)
   await page.waitForLoadState('networkidle')
   assert.equal(await page.title(), 'Puppet Studio')
-  assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo'])
+  assert.deepEqual(await $('#modes button').allTextContents(), ['Music', 'Solo', 'Duo'])
   assert.equal(await $('.dot:visible').count(), 5)
-  assert.equal(await $('#character').inputValue(), 'Street Star')
-  assert.equal(await $('#cast-label').innerText(), 'Street Star')
+  assert.equal(await $('#character').inputValue(), 'Guitarist')
+  assert.equal(await $('#cast-label').innerText(), 'Guitarist')
+  assert.equal(await $('#modes button[aria-pressed="true"]').innerText(), 'Music')
   assert.ok(await $('#character').isHidden())
   assert.ok(await $('#character').isDisabled())
   assert.ok(await $('#import').isHidden())
@@ -124,7 +130,7 @@ try {
     assert.ok(await $(id).isHidden(), `${id} must start collapsed`)
   assert.ok(await $('#camera').isVisible())
   assert.ok(await $('#cast-description').isVisible())
-  assert.match(await $('#cast-description').innerText(), /open your palm/i)
+  assert.match(await $('#cast-description').innerText(), /move any finger/i)
   assert.ok(await $('#record-video').isVisible())
   await $('#more-tools > summary').click()
   assert.ok(await $('#advanced > summary').isVisible())
@@ -155,6 +161,8 @@ try {
   await mode('Solo')
   assert.equal(await $('#character').inputValue(), 'Street Star')
   await $('#reset').click()
+  assert.equal(await $('#character').inputValue(), 'Guitarist')
+  await mode('Solo')
   await $('#actions summary').click()
   await $('#voice-cue').click()
   assert.equal(await page.evaluate(() => window.voiceMicStarts), 1)
@@ -232,7 +240,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.setViewportSize({ width: 1366, height: 768 })
-  assert.equal(await $('#character').inputValue(), 'Street Star')
+  assert.equal(await $('#character').inputValue(), 'Guitarist')
+  await mode('Solo')
   await $('#clean-preview').click()
   assert.equal(await $('#clean-preview').getAttribute('aria-pressed'), 'true')
   assert.ok(await $('#threads').isHidden())
@@ -591,11 +600,13 @@ try {
     await $('#camera').click()
     assert.equal(await stream.evaluate((s) => s.active), false)
   }
+  expectModelAbort = true
   await page.route('**/hand_landmarker.task', (r) => r.abort())
   await $('#camera').click()
   await page.getByText(/Hand tracking failed/).waitFor()
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null)
   await page.unroute('**/hand_landmarker.task')
+  expectModelAbort = false
   await page.evaluate(() => {
     const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = async (options) => {
@@ -809,6 +820,7 @@ try {
     await gesturePage.waitForFunction((n) => window.gestureSamples >= n, count + samples)
   }
   // Auto style uses palm pitch, not the mapped fingertip movement.
+  await chooseMode('Solo')
   assert.equal(await g('#motion-style-status').innerText(), 'Auto: Classic Wooden Marionette')
   await g('#camera').click()
   const waitSoloResponse = (value) =>

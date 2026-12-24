@@ -45,6 +45,7 @@ export async function openCamera(side, previous, active, restoreId, portrait = f
             preferred && { deviceId: { exact: preferred.deviceId } },
             {},
             { facingMode: { exact: side } },
+            true,
           ]
   let failure
   for (const choice of choices.filter(Boolean)) {
@@ -53,20 +54,24 @@ export async function openCamera(side, previous, active, restoreId, portrait = f
     try {
       stream = await media.getUserMedia({
         audio: false,
-        video: {
-          ...choice,
-          width: { ideal: portrait ? 720 : 960 },
-          height: { ideal: portrait ? 960 : 720 },
-          ...(portrait ? { aspectRatio: { ideal: 0.75 } } : {}),
-          frameRate: { ideal: 30 },
-        },
+        video:
+          choice === true
+            ? true
+            : {
+                ...choice,
+                width: { ideal: portrait ? 720 : 960 },
+                height: { ideal: portrait ? 960 : 720 },
+                ...(portrait ? { aspectRatio: { ideal: 0.75 } } : {}),
+                frameRate: { ideal: 30 },
+              },
       })
       if (!active()) {
         release(stream)
         return
       }
       const track = stream.getVideoTracks()[0]
-      const settings = track.getSettings()
+      if (!track) throw new DOMException('No camera track', 'NotFoundError')
+      const settings = track.getSettings?.() || {}
       const id = settings.deviceId || choice.deviceId?.exact
       const actual = direction({ ...settings, label: track.label })
       const selected = restoreId && choice.deviceId?.exact === restoreId

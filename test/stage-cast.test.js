@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { StageCast, releasedCharacter, soloCharacter, phoneProfile } from '../src/stage-cast.js'
+import { StageCast, releasedCharacter, defaultCharacter, phoneProfile } from '../src/stage-cast.js'
 
 function create() {
   const players = [0, 1].map((index) => ({
-    character: soloCharacter(index),
+    character: defaultCharacter(index),
     assist: 'Manual',
     timeline: { index },
   }))
@@ -13,8 +13,10 @@ function create() {
 
 test('three released modes choose the fixed cast and select the lead', () => {
   const { stage, players } = create()
-  assert.equal(stage.mode, 'Solo')
+  assert.equal(stage.mode, 'Music')
   assert.deepEqual(stage.cast, [players[0]])
+  assert.equal(stage.selected.character, 'Guitarist')
+  assert.deepEqual(stage.switch('Solo'), { previous: 'Music', changed: true, castChanged: false })
   assert.equal(stage.selected.character, 'Street Star')
   assert.deepEqual(stage.switch('Music'), { previous: 'Solo', changed: true, castChanged: false })
   assert.equal(stage.selected.character, 'Guitarist')
@@ -40,6 +42,7 @@ test('three released modes choose the fixed cast and select the lead', () => {
 
 test('mode recall preserves assist and timeline state but never recalls excluded casts', () => {
   const { stage, players } = create()
+  stage.switch('Solo')
   const originalTimeline = players[0].timeline
   players[0].character = 'Robot'
   players[0].assist = 'Dance'
@@ -68,7 +71,7 @@ test('reset forgets saved mode choices, same-mode selection does not replace cas
   assert.equal(stage.cast, cast)
   assert.equal(stage.selected.character, 'Kathputli')
   assert.equal(stage.reset(), true)
-  assert.equal(stage.selected.character, 'Street Star')
+  assert.equal(stage.selected.character, 'Guitarist')
   assert.equal(stage.cast.length, 1)
   stage.switch('Duo')
   assert.equal(stage.selected.character, 'Kathputli')
@@ -101,8 +104,8 @@ test('old character names cannot change a fixed released performer', () => {
   }
   for (const character of ['Street Star', 'Guitarist', 'Kathputli', 'Folk Dancer'])
     assert.equal(releasedCharacter(character), true)
-  assert.equal(stage.allowsCharacter('Street Star'), true)
-  assert.equal(stage.allowsCharacter('Guitarist'), false)
+  assert.equal(stage.allowsCharacter('Street Star'), false)
+  assert.equal(stage.allowsCharacter('Guitarist'), true)
   stage.switch('Duo')
   assert.equal(stage.allowsCharacter('Kathputli'), true)
   assert.equal(stage.allowsCharacter('Folk Dancer'), false)

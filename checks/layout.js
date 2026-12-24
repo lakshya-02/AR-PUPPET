@@ -45,8 +45,8 @@ async function check(type) {
     await p.goto(server.resolvedUrls.local[0])
     await inspect('landing-light')
     assert.deepEqual(await $('.demo-points h3').allTextContents(), [
-      'Solo',
       'Music',
+      'Solo',
       'Duo Tablet & desktop',
       'Robot Upcoming',
     ])
@@ -276,7 +276,7 @@ async function check(type) {
       assert.ok(emptyStatus.width <= 1 && emptyStatus.height <= 1, 'empty live region consumes no space')
       assert.ok(await $('#cast-label').isVisible())
       assert.ok(await $('#character').isHidden())
-      assert.deepEqual(await $('#modes button').allTextContents(), ['Solo', 'Music', 'Duo'])
+      assert.deepEqual(await $('#modes button').allTextContents(), ['Music', 'Solo', 'Duo'])
       assert.ok(await $('#reset').isHidden())
       assert.ok(await $('#cast-description').isVisible())
       assert.ok(await $('#play').isHidden())
@@ -294,6 +294,9 @@ async function check(type) {
       assert.ok(await $('#animation summary').isHidden())
       assert.ok(await $('#advanced > summary').isHidden())
     }
+    assert.equal(await $('#cast-label').innerText(), 'Guitarist')
+    assert.equal(await $('#modes button[aria-pressed="true"]').innerText(), 'Music')
+    await $('#modes').getByText('Solo', { exact: true }).click()
     await inspect('studio-mobile')
     await studioControlLayout()
     await p.setViewportSize({ width: 844, height: 390 })
@@ -484,20 +487,14 @@ async function check(type) {
           await device.waitForFunction(() => document.querySelector('.dot')?.style.left)
           assert.deepEqual(
             await modes.allTextContents(),
-            phone ? ['Solo', 'Music'] : ['Solo', 'Music', 'Duo'],
+            phone ? ['Music', 'Solo'] : ['Music', 'Solo', 'Duo'],
           )
-          assert.equal(
-            await device.locator('#modes button[aria-pressed="true"]').innerText(),
-            phone ? 'Music' : 'Solo',
-          )
-          assert.equal(
-            await device.locator('#cast-label').innerText(),
-            phone ? 'Guitarist' : 'Street Star',
-          )
+          assert.equal(await device.locator('#modes button[aria-pressed="true"]').innerText(), 'Music')
+          assert.equal(await device.locator('#cast-label').innerText(), 'Guitarist')
           if (phone) {
             await device.locator('#modes').getByText('Solo', { exact: true }).click()
             await device.setViewportSize({ width: 844, height: 390 })
-            assert.deepEqual(await modes.allTextContents(), ['Solo', 'Music'])
+            assert.deepEqual(await modes.allTextContents(), ['Music', 'Solo'])
             assert.equal(await device.locator('#modes button[aria-pressed="true"]').innerText(), 'Solo')
           }
           assert.ok(await device.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
