@@ -1130,6 +1130,25 @@ try {
   const focusPage = await focusContext.newPage()
   await focusPage.addInitScript(installGestures)
   await focusPage.addInitScript(() => {
+    // Deliberately hold the synthetic worker during recorder startup. The
+    // application must keep the frame blurred until fresh observations return.
+    window.focusPause = false
+    window.focusRecorderStarts = 0
+    const post = window.Worker.prototype.postMessage
+    window.Worker.prototype.postMessage = function (message) {
+      const dispatch = () => {
+        if (this.closed) message.image.close()
+        else if (window.focusPause) setTimeout(dispatch, 15)
+        else post.call(this, message)
+      }
+      dispatch()
+    }
+    const start = MediaRecorder.prototype.start
+    MediaRecorder.prototype.start = function (...args) {
+      const result = start.apply(this, args)
+      window.focusRecorderStarts++
+      return result
+    }
     navigator.mediaDevices.getUserMedia = async () => {
       const pattern = document.createElement('canvas')
       pattern.width = 640
@@ -1218,11 +1237,61 @@ try {
     'focus region follows display mirroring',
   )
   assert.ok(mirroredFocus.hand > 8 && mirroredFocus.hand > mirroredFocus.background * 2)
-  // Export exactly the same camera crop/focus, with no editing guide pixels.
-  const readFocusRecording = async (center) => {
-    await fg('#record-video').click()
+  // Establish the unfiltered stripe detail independently of the blurred
+  // preview/export. All decoded background samples must stay well below it.
+  const rawDetail = await focusPage.evaluate((center) => {
+    const video = document.querySelector('#stage video')
+    const preview = document.querySelector('#hand-focus-camera')
+    const raw = document.createElement('canvas')
+    raw.width = preview.width
+    raw.height = preview.height
+    const scale = Math.max(raw.width / video.videoWidth, raw.height / video.videoHeight)
+    const sw = raw.width / scale,
+      sh = raw.height / scale
+    const ctx = raw.getContext('2d')
+    ctx.translate(raw.width, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(
+      video,
+      (video.videoWidth - sw) / 2,
+      (video.videoHeight - sh) / 2,
+      sw,
+      sh,
+      0,
+      0,
+      raw.width,
+      raw.height,
+    )
+    return {
+      hand: window.focusDetail(raw, center),
+      background: window.focusDetail(raw, { x: 0.06, y: 0.88 }),
+    }
+  }, mirroredFocus.center)
+  assert.ok(rawDetail.hand > 15 && rawDetail.background > 15, 'synthetic raw stripe baseline is sharp')
+  const backgroundLimit = rawDetail.background * 0.4
+
+  // Sample the real decoded recording during playback, not just the first
+  // encoded frame. A stale observation must fail closed (fully blurred), so a
+  // safe startup frame may be soft even though the next live frame is sharp.
+  const readFocusRecording = async (center, recover = false) => {
+    const started = await focusPage.evaluate(() => window.focusRecorderStarts)
     const previous = await focusPage.evaluate(() => window.gestureRecordingChunks)
-    await focusPage.waitForFunction((n) => window.gestureRecordingChunks > n, previous)
+    await fg('#record-video').click()
+    await focusPage.waitForFunction((n) => window.focusRecorderStarts > n, started)
+    if (recover) {
+      await focusPage.evaluate(() => (window.focusPause = false))
+      await focusFeed('soloRight', 16)
+      await focusPage.waitForFunction((center) => {
+        const canvas = document.querySelector('#hand-focus-camera')
+        const hand = window.focusDetail(canvas, center)
+        const background = window.focusDetail(canvas, { x: 0.06, y: 0.88 })
+        return hand > 8 && hand > background * 2
+      }, center)
+    }
+    // Wait for actual encoded data after fresh observations, rather than a
+    // fixed sleep or a startup chunk that might contain only blurred frames.
+    const chunk = await focusPage.evaluate(() => window.gestureRecordingChunks)
+    await focusPage.waitForFunction((n) => window.gestureRecordingChunks > n, Math.max(chunk, previous))
     const prior = await fg('#download-recording').getAttribute('href')
     await fg('#record-video').click()
     await focusPage.waitForFunction((href) => {
@@ -1237,24 +1306,64 @@ try {
         player.onloadedmetadata = resolve
         player.onerror = reject
       })
-      await player.play()
-      await new Promise((resolve) => player.requestVideoFrameCallback(resolve))
       const canvas = document.createElement('canvas')
       canvas.width = player.videoWidth
       canvas.height = player.videoHeight
-      canvas.getContext('2d').drawImage(player, 0, 0)
-      player.pause()
-      return {
-        hand: window.focusDetail(canvas, center),
-        background: window.focusDetail(canvas, { x: 0.06, y: 0.88 }),
+      const ctx = canvas.getContext('2d')
+      const frames = []
+      let callback = 0,
+        deadline
+      try {
+        await new Promise((resolve, reject) => {
+          deadline = setTimeout(
+            () => reject(Error('Recorded focus video did not finish playback')),
+            20000,
+          )
+          player.onended = resolve
+          player.onerror = reject
+          const sample = (_now, metadata) => {
+            ctx.drawImage(player, 0, 0)
+            frames.push({
+              time: metadata.mediaTime,
+              hand: window.focusDetail(canvas, center),
+              background: window.focusDetail(canvas, { x: 0.06, y: 0.88 }),
+            })
+            callback = player.requestVideoFrameCallback(sample)
+          }
+          callback = player.requestVideoFrameCallback(sample)
+          player.play().catch(reject)
+        })
+      } finally {
+        clearTimeout(deadline)
+        player.cancelVideoFrameCallback(callback)
+        player.pause()
       }
+      return frames
     }, center)
   }
-  const exportedFocus = await readFocusRecording(mirroredFocus.center)
-  assert.ok(
-    exportedFocus.hand > 6 && exportedFocus.hand > exportedFocus.background * 2,
-    'export retains focused detail without raw background: ' + JSON.stringify(exportedFocus),
+  // Force the condition observed on slow CI: a calibrated hand was present in
+  // the preview, but a delayed frame invalidates the region before recording.
+  // The startup must be softened; recovery must restore focused detail.
+  await focusPage.evaluate(() => (window.focusPause = true))
+  await focusPage.waitForFunction(
+    (center) => window.focusDetail(document.querySelector('#hand-focus-camera'), center) < 6,
+    mirroredFocus.center,
   )
+  const exportedFocus = await readFocusRecording(mirroredFocus.center, true)
+  assert.ok(exportedFocus.length >= 3, 'recording contains multiple decoded frames')
+  assert.ok(
+    exportedFocus.every((frame) => frame.background < backgroundLimit),
+    'focused export must never reveal the raw background: ' +
+      JSON.stringify({ rawDetail, frames: exportedFocus }),
+  )
+  const sharpFrames = exportedFocus.filter(
+    (frame) => frame.hand > 6 && frame.hand > frame.background * 2,
+  )
+  assert.ok(
+    sharpFrames.length >= 2,
+    'export retains focused detail across fresh frames: ' + JSON.stringify(exportedFocus),
+  )
+  const sharpDetail = Math.max(...sharpFrames.map((frame) => frame.hand))
   await focusFeed('lost', 25)
   const lossDetail = await focusPage.evaluate(
     (center) => window.focusDetail(document.querySelector('#hand-focus-camera'), center),
@@ -1262,7 +1371,16 @@ try {
   )
   assert.ok(lossDetail < mirroredFocus.hand * 0.4, 'hand loss softens the former hand region')
   const exportedLoss = await readFocusRecording(mirroredFocus.center)
-  assert.ok(exportedLoss.hand < exportedFocus.hand * 0.6, 'export after loss has no stale sharp region')
+  assert.ok(exportedLoss.length >= 3, 'loss recording contains multiple decoded frames')
+  assert.ok(
+    exportedLoss.every(
+      (frame) =>
+        frame.hand < Math.min(sharpDetail * 0.6, rawDetail.hand * 0.4) &&
+        frame.background < backgroundLimit,
+    ),
+    'export after loss must contain no stale sharp region or raw background: ' +
+      JSON.stringify(exportedLoss),
+  )
   await fg('#hand-focus').uncheck()
   assert.ok(await fg('#hand-focus-camera').isHidden())
   await fg('#camera').click()
