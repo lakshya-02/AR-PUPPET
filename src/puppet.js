@@ -24,6 +24,7 @@ const white = surface(0xfffaf6),
   silver = surface(0xdddddf, 0.24, 0.38)
 const glass = surface(0x090910, 0.19),
   shine = surface(0x5c6473, 0.22)
+const silkMat = surface(0xf3e7d3, 0.36, 0.08)
 const sphere = new T.SphereGeometry(1, 32, 20)
 
 function group(parent) {
@@ -51,9 +52,14 @@ function line(parent, mat, r, points) {
   return mesh(parent, new T.TubeGeometry(path, 20, r, 10, false), mat)
 }
 
-// Sweep a tapered lock from the hairline out to a curled tip.
+// Sweep a tapered lock from the hairline out to a curled tip, returning both a
+// root pivot (for low-overhead Performance mode) and rest vertex buffer (for full Verlet flex).
 function lock(parent, points, radius) {
-  const path = new T.CatmullRomCurve3(points.map((p) => new V(...p)))
+  const rootPos = new V(...points[0])
+  const pivot = group(parent)
+  pivot.position.copy(rootPos)
+  const localPts = points.map((p) => new V(...p).sub(rootPos))
+  const path = new T.CatmullRomCurve3(localPts)
   const geo = new T.TubeGeometry(path, 32, radius, 20, false)
   const positions = geo.attributes.position
   for (let i = 0; i <= 32; i++) {
@@ -66,7 +72,9 @@ function lock(parent, points, radius) {
     }
   }
   geo.computeVertexNormals()
-  mesh(parent, geo, hair)
+  const base = new Float32Array(positions.array)
+  const m = mesh(pivot, geo, hair)
+  return { pivot, mesh: m, base }
 }
 
 function makeHead(root) {
@@ -123,60 +131,62 @@ function makeHead(root) {
     [0.067, -0.507, 0.78],
     [0.196, -0.43, 0.789],
   ])
-  lock(
-    head,
-    [
-      [0.36, 0.52, 0.5],
-      [0.12, 0.94, 0.72],
-      [-0.48, 0.78, 0.71],
-      [-0.97, 0.7, 0.52],
-      [-1.18, 0.96, 0.37],
-    ],
-    0.274,
-  )
-  lock(
-    head,
-    [
-      [0.68, 0.66, 0.31],
-      [0.41, 1.07, 0.53],
-      [-0.1, 1.09, 0.85],
-      [-0.66, 1.05, 0.74],
-      [-0.86, 1.35, 0.53],
-    ],
-    0.31,
-  )
-  lock(
-    head,
-    [
-      [0.32, 0.78, 0.67],
-      [0.53, 1.24, 0.25],
-      [0.02, 1.41, 0.15],
-      [-0.36, 1.31, 0.3],
-      [-0.5, 1.52, 0.22],
-    ],
-    0.255,
-  )
-  lock(
-    head,
-    [
-      [0.51, 0.72, 0.5],
-      [0.86, 1.014, 0.27],
-      [1.116, 0.69, 0.04],
-      [1.06, 0.24, 0.15],
-    ],
-    0.25,
-  )
-  lock(
-    head,
-    [
-      [-0.48, 0.71, 0.49],
-      [-0.86, 0.49, 0.48],
-      [-1.16, 0.56, 0.24],
-      [-1.23, 0.78, 0.14],
-    ],
-    0.18,
-  )
-  return head
+  const hairLocks = [
+    lock(
+      head,
+      [
+        [0.36, 0.52, 0.5],
+        [0.12, 0.94, 0.72],
+        [-0.48, 0.78, 0.71],
+        [-0.97, 0.7, 0.52],
+        [-1.18, 0.96, 0.37],
+      ],
+      0.274,
+    ),
+    lock(
+      head,
+      [
+        [0.68, 0.66, 0.31],
+        [0.41, 1.07, 0.53],
+        [-0.1, 1.09, 0.85],
+        [-0.66, 1.05, 0.74],
+        [-0.86, 1.35, 0.53],
+      ],
+      0.31,
+    ),
+    lock(
+      head,
+      [
+        [0.32, 0.78, 0.67],
+        [0.53, 1.24, 0.25],
+        [0.02, 1.41, 0.15],
+        [-0.36, 1.31, 0.3],
+        [-0.5, 1.52, 0.22],
+      ],
+      0.255,
+    ),
+    lock(
+      head,
+      [
+        [0.51, 0.72, 0.5],
+        [0.86, 1.014, 0.27],
+        [1.116, 0.69, 0.04],
+        [1.06, 0.24, 0.15],
+      ],
+      0.25,
+    ),
+    lock(
+      head,
+      [
+        [-0.48, 0.71, 0.49],
+        [-0.86, 0.49, 0.48],
+        [-1.16, 0.56, 0.24],
+        [-1.23, 0.78, 0.14],
+      ],
+      0.18,
+    ),
+  ]
+  return { head, hairLocks }
 }
 
 function jacket(root) {
@@ -249,8 +259,16 @@ function acoustic(body) {
   oval(g, gold, 0.176, 0, 0.317, 0.219, 0.219, 0.017)
   oval(g, black, 0.176, 0, 0.333, 0.195, 0.195, 0.015)
   box(g, binding, -0.47, 0, 0.312, 0.136, 0.47, 0.087, 0.034)
-  for (let i = 0; i < 6; i++) box(g, strings, 0.9, (i - 2.5) * 0.035, 0.359, 2.72, 0.01, 0.014, 0.004)
+  const stringMeshes = []
+  for (let i = 0; i < 6; i++) {
+    const baseY = (i - 2.5) * 0.035
+    const geo = new T.BoxGeometry(2.72, 0.011, 0.014, 12, 1, 1)
+    const m = mesh(g, geo, strings, 0.9, baseY, 0.359)
+    stringMeshes.push({ mesh: m, base: new Float32Array(geo.attributes.position.array), active: false })
+  }
+  return { group: g, strings: stringMeshes }
 }
+
 function costume(root, name) {
   const [coat, pants, trim, face] = costumes[name]
   const body = group(root),
@@ -260,10 +278,17 @@ function costume(root, name) {
   const dancer = name === 'Folk Dancer'
   const machine = name === 'Robot'
   const jester = name === 'Jester'
-  const cylinder = (g, m, top, bottom, height, y) =>
-    mesh(g, new T.CylinderGeometry(top, bottom, height, 32), m, 0, y, 0)
+  let earringPivots = null
+  let plumePivot = null
+  let skirtRig = null
+  let guitarRig = null
+
+  const cylinder = (g, m, top, bottom, height, y, radialSegs = 32, heightSegs = 1) =>
+    mesh(g, new T.CylinderGeometry(top, bottom, height, radialSegs, heightSegs), m, 0, y, 0)
   const ring = (g, m, r, y, size = 0.047) => {
-    mesh(g, new T.TorusGeometry(r, size, 8, 40), m, 0, y, 0).rotation.x = Math.PI / 2
+    const t = mesh(g, new T.TorusGeometry(r, size, 8, 40), m, 0, y, 0)
+    t.rotation.x = Math.PI / 2
+    return t
   }
   box(body, coat, 0, 0, 0, 1.45, 1.55, 0.98, machine ? 0.16 : 0.39)
   oval(body, face, 0, 0.72, 0, 0.31, 0.36, 0.32)
@@ -289,6 +314,7 @@ function costume(root, name) {
   } else {
     box(head, face, 0, -0.06, 0, 1.96, 1.9, 1.68, 0.8)
     oval(head, hair, 0, 0.43, -0.33, 1.1, 1.01, 0.97)
+    if (folk) earringPivots = []
     for (const s of [-1, 1]) {
       oval(head, face, s * 1.01, -0.26, 0, 0.21, 0.29, 0.18)
       oval(head, white, s * 0.405, 0.016, 0.797, 0.243, jester ? 0.331 : 0.163, 0.078).rotation.z =
@@ -302,7 +328,10 @@ function costume(root, name) {
       ])
       oval(head, rose, s * 0.604, -0.258, 0.742, 0.131, 0.055, 0.039)
       if (folk) {
-        oval(head, gold, s * 1.055, -0.517, 0.124, 0.105, 0.177, 0.084)
+        const ep = group(head)
+        ep.position.set(s * 1.055, -0.38, 0.124)
+        oval(ep, gold, 0, -0.137, 0, 0.105, 0.177, 0.084)
+        earringPivots.push(ep)
         if (!dancer)
           line(head, black, 0.07, [
             [0, -0.3, 0.88],
@@ -344,10 +373,12 @@ function costume(root, name) {
             0,
           ).rotation.set(1.57, 0.17, i * 0.2)
         oval(head, jade, 0, 0.85, 1.108, 0.16, 0.214, 0.084)
-        line(head, gold, 0.066, [
-          [0, 1.28, 0],
-          [0.159, 1.54, 0],
-          [0.441, 1.56, 0],
+        plumePivot = group(head)
+        plumePivot.position.set(0, 1.28, 0)
+        line(plumePivot, gold, 0.066, [
+          [0, 0, 0],
+          [0.159, 0.26, 0],
+          [0.441, 0.28, 0],
         ])
       }
       for (let i = -5; i <= 5; i++) {
@@ -366,22 +397,32 @@ function costume(root, name) {
       }
       fabric.position.y = -0.405
       fabric.scale.z = 0.78
-      cylinder(fabric, pants, 0.696, dancer ? 1.26 : 1.06, 1.06, -0.53)
-      ring(fabric, gold, dancer ? 1.24 : 1.04, -1, 0.071)
+      const skirtMesh = cylinder(fabric, pants, 0.696, dancer ? 1.26 : 1.06, 1.06, -0.53, 32, 6)
+      const hemRing = ring(fabric, gold, dancer ? 1.24 : 1.04, -1, 0.071)
+      const tiles = []
+      const baseTileR = dancer ? 1.118 : 0.994
       for (let i = 0; i < 16; i++) {
         const a = (i * Math.PI) / 8
-        const r = dancer ? 1.118 : 0.994
-        box(
+        const tile = box(
           fabric,
           i % 2 ? coat : gold,
-          r * Math.sin(a),
+          baseTileR * Math.sin(a),
           -0.744,
-          r * Math.cos(a),
+          baseTileR * Math.cos(a),
           0.177,
           0.179,
           0.177,
           0.028,
-        ).rotation.z = 0.785
+        )
+        tile.rotation.z = 0.785
+        tiles.push({ mesh: tile, angle: a, baseR: baseTileR, baseY: -0.744 })
+      }
+      skirtRig = {
+        mesh: skirtMesh,
+        base: new Float32Array(skirtMesh.geometry.attributes.position.array),
+        hem: hemRing,
+        hemBase: new Float32Array(hemRing.geometry.attributes.position.array),
+        tiles,
       }
     } else if (jester) {
       for (const s of [-1, 1]) {
@@ -395,14 +436,24 @@ function costume(root, name) {
       }
       ring(head, sky, 0.975, 0.667, 0.133)
     } else {
-      acoustic(body)
+      guitarRig = acoustic(body)
       oval(head, wood, 0, 0.928, 0, 1.042, 0.533, 0.936)
       cylinder(head, black, 1.02, 1.056, 0.192, 0.793)
       oval(head, wood, 0, 0.667, 0, 1.394, 0.104, 1.162)
       box(body, wood, 0, 0.095, 0.564, 0.171, 1.792, 0.1, 0.04).rotation.z = -0.71
     }
   }
-  return { body, head, fabric }
+  return { body, head, fabric, earringPivots, plumePivot, skirtRig, guitarRig }
+}
+
+// Smoothly sample the 8 radial XPBD skirt panels at any azimuth angle theta.
+function sampleSkirtPanel(panels, theta) {
+  const norm = ((((theta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI)) * 8
+  const idx = Math.floor(norm) % 8
+  const frac = norm - Math.floor(norm)
+  const smooth = frac * frac * (3 - 2 * frac)
+  const pleat = Math.cos(theta * 8) * 0.025
+  return panels[idx] + (panels[(idx + 1) % 8] - panels[idx]) * smooth + pleat * Math.max(0, panels[idx])
 }
 
 function makeLimb(root, i, name, parts) {
@@ -482,18 +533,94 @@ function makeLimb(root, i, name, parts) {
   }
 }
 
+function buildSilkenThreads(scene) {
+  const container = new T.Group()
+  container.visible = false
+  scene.add(container)
+  const mat = silkMat.clone()
+  const items = Array.from({ length: 5 }, () => {
+    const pts = Array.from({ length: 7 }, (_, k) => new V(0, k * 0.2, 0))
+    const curve = new T.CatmullRomCurve3(pts)
+    const geo = new T.TubeGeometry(curve, 18, 0.0135, 6, false)
+    const m = new T.Mesh(geo, mat)
+    m.castShadow = false
+    m.receiveShadow = false
+    container.add(m)
+    return { mesh: m, pts }
+  })
+  return {
+    container,
+    mat,
+    update(chains, visible, alpha) {
+      container.visible = !!visible && alpha > 0
+      if (!container.visible || !chains) return
+      mat.opacity = alpha * 0.86
+      mat.transparent = true
+      for (let i = 0; i < 5; i++) {
+        const chain = chains[i]
+        const item = items[i]
+        for (let k = 0; k < 7; k++) {
+          item.pts[k].set(chain[k].x, chain[k].y, chain[k].z || 0)
+        }
+        const nextGeo = new T.TubeGeometry(new T.CatmullRomCurve3(item.pts), 18, 0.0135, 6, false)
+        item.mesh.geometry.dispose()
+        item.mesh.geometry = nextGeo
+      }
+    },
+    dispose() {
+      scene.remove(container)
+      for (const item of items) item.mesh.geometry.dispose()
+      mat.dispose()
+    },
+  }
+}
+
 export function buildActor(scene, name, parts) {
   const root = group(scene)
   const profile = characters[name] || characters['Street Star']
-  const { body, head, fabric } = parts
-    ? { body: group(root), head: group(root) }
-    : costumes[name]
-      ? costume(root, name)
-      : { body: jacket(root), head: makeHead(root) }
+
+  // Grounded contact shadow placed before body/head/limbs so limb child indices never shift.
+  const shadowGeo = new T.CircleGeometry(1.45, 28)
+  const shadowMat = new T.MeshBasicMaterial({
+    color: 0x120e1a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  })
+  const contactShadow = new T.Mesh(shadowGeo, shadowMat)
+  contactShadow.rotation.x = -Math.PI / 2
+  contactShadow.scale.set(1.15, 0.42, 1)
+  contactShadow.visible = false
+  root.add(contactShadow)
+
+  let hairLocks = null
+  let earringPivots = null
+  let plumePivot = null
+  let skirtRig = null
+  let guitarRig = null
+
+  let body, head, fabric
   if (parts) {
+    body = group(root)
+    head = group(root)
     body.add(parts.Torso.clone())
     head.add(parts.Head.clone())
+  } else if (costumes[name]) {
+    const built = costume(root, name)
+    body = built.body
+    head = built.head
+    fabric = built.fabric
+    earringPivots = built.earringPivots
+    plumePivot = built.plumePivot
+    skirtRig = built.skirtRig
+    guitarRig = built.guitarRig
+  } else {
+    body = jacket(root)
+    const builtHead = makeHead(root)
+    head = builtHead.head
+    hairLocks = builtHead.hairLocks
   }
+
   head.scale.setScalar(profile.head)
   body.scale.x = profile.width
   const limbs = [0, 1, 3, 4].map((i) => [i, makeLimb(root, i, name, parts)])
@@ -512,50 +639,220 @@ export function buildActor(scene, name, parts) {
       : []
   const materials = new Map()
   root.traverse((obj) => {
-    if (!obj.isMesh) return
+    if (!obj.isMesh || obj === contactShadow) return
     if (!materials.has(obj.material)) materials.set(obj.material, obj.material.clone())
     obj.material = materials.get(obj.material)
   })
+  const silken = buildSilkenThreads(scene)
   const ends = [],
+    ends3d = [],
     crown = new V()
   const attachment =
     name === 'Robot' ? new V(0, 1.39, 0) : new V(0.09, name === 'Jester' ? 1.07 : 1.435, 0.42)
   let opacity = 1
-  function update({
-    frame,
-    motion,
-    preview,
-    dynamics,
-    alpha,
-    guitar,
-    specialtyTime,
-    jesterInteraction,
-    jesterLive,
-    now,
-  }) {
-    const { x, y, angle, side, scale } = frame
-    alpha *= frame.fit ?? 1
-    if (alpha !== opacity) {
-      for (const mat of materials.values()) {
-        mat.opacity = alpha
-        mat.transparent = alpha < 1
+  let skirtDeformed = false
+  let hairDeformed = false
+
+  function applySecondary(dynamics, low) {
+    const sec = dynamics?.secondary
+    if (!sec) {
+      if (fabric) {
+        fabric.rotation.set(0, 0, (dynamics?.wobble || 0) - (dynamics?.sway || 0) * 0.5)
+        fabric.scale.set(1, 1, 0.78)
+        fabric.position.y = -0.405
       }
-      opacity = alpha
+      return
+    }
+
+    if (fabric) {
+      fabric.position.y = -0.405 + sec.skirtBounce * 0.45
+      fabric.rotation.set(
+        sec.skirtTiltX,
+        0,
+        (dynamics.wobble || 0) - (dynamics.sway || 0) * 0.42 + sec.skirtTiltZ,
+      )
+      if (skirtRig) {
+        let avgFlare = 0
+        for (let i = 0; i < 8; i++) avgFlare += sec.skirtFlare[i]
+        avgFlare /= 8
+        if (low) {
+          if (skirtDeformed) {
+            skirtRig.mesh.geometry.attributes.position.array.set(skirtRig.base)
+            skirtRig.mesh.geometry.attributes.position.needsUpdate = true
+            skirtRig.hem.geometry.attributes.position.array.set(skirtRig.hemBase)
+            skirtRig.hem.geometry.attributes.position.needsUpdate = true
+            for (const t of skirtRig.tiles) {
+              t.mesh.position.set(t.baseR * Math.sin(t.angle), t.baseY, t.baseR * Math.cos(t.angle))
+            }
+            skirtDeformed = false
+          }
+          const flareScale = 1 + avgFlare * 0.55
+          fabric.scale.set(flareScale, 1 - avgFlare * 0.08, 0.78 * flareScale)
+        } else {
+          fabric.scale.set(1, 1, 0.78)
+          const pos = skirtRig.mesh.geometry.attributes.position
+          const base = skirtRig.base
+          for (let i = 0; i < pos.count; i++) {
+            const bx = base[i * 3],
+              by = base[i * 3 + 1],
+              bz = base[i * 3 + 2]
+            // Cylinder height is 1.06 centered at 0 (top +0.53, hem -0.53)
+            const weight = Math.pow(clamp((0.53 - by) / 1.06, 0, 1), 1.32)
+            if (weight < 0.02) {
+              pos.setXYZ(i, bx, by, bz)
+              continue
+            }
+            const theta = Math.atan2(bx, bz)
+            const panelFlare = sampleSkirtPanel(sec.skirtFlare, theta)
+            const radial = 1 + panelFlare * weight * 0.72
+            const lift = panelFlare * weight * 0.16 + sec.skirtBounce * weight * 0.5
+            pos.setXYZ(i, bx * radial, by + lift, bz * radial)
+          }
+          pos.needsUpdate = true
+
+          // Keep gold hem torus & 16 border diamond tiles welded to the flaring fabric
+          const hemPos = skirtRig.hem.geometry.attributes.position
+          const hemBase = skirtRig.hemBase
+          for (let i = 0; i < hemPos.count; i++) {
+            const hx = hemBase[i * 3],
+              hy = hemBase[i * 3 + 1],
+              hz = hemBase[i * 3 + 2]
+            // Torus rotated +PI/2 around X: local X is X, local Y is Z, local -Z is Y
+            const theta = Math.atan2(hx, hy)
+            const panelFlare = sampleSkirtPanel(sec.skirtFlare, theta)
+            const radial = 1 + panelFlare * 0.72
+            const lift = panelFlare * 0.16 + sec.skirtBounce * 0.5
+            hemPos.setXYZ(i, hx * radial, hy * radial, hz - lift)
+          }
+          hemPos.needsUpdate = true
+
+          for (const t of skirtRig.tiles) {
+            const panelFlare = sampleSkirtPanel(sec.skirtFlare, t.angle)
+            const radial = 1 + panelFlare * 0.52
+            const lift = panelFlare * 0.11 + sec.skirtBounce * 0.35
+            t.mesh.position.set(
+              t.baseR * radial * Math.sin(t.angle),
+              t.baseY + lift,
+              t.baseR * radial * Math.cos(t.angle),
+            )
+          }
+          skirtDeformed = true
+        }
+      }
+    }
+
+    if (earringPivots) {
+      for (let i = 0; i < earringPivots.length; i++) {
+        const e = sec.earrings[i]
+        earringPivots[i].rotation.set(e.rx, 0, e.rz)
+      }
+    }
+    if (plumePivot) {
+      plumePivot.rotation.set(sec.plume.rx, 0, sec.plume.rz)
+    }
+
+    if (hairLocks) {
+      for (let l = 0; l < hairLocks.length; l++) {
+        const item = hairLocks[l]
+        const h = sec.hair[l]
+        if (low) {
+          if (hairDeformed) {
+            item.mesh.geometry.attributes.position.array.set(item.base)
+            item.mesh.geometry.attributes.position.needsUpdate = true
+          }
+          item.pivot.rotation.set(h.z * 0.75, -h.x * 0.45, -h.x * 0.85 + h.y * 0.4)
+        } else {
+          item.pivot.rotation.set(0, 0, 0)
+          const pos = item.mesh.geometry.attributes.position
+          const base = item.base
+          for (let i = 0; i <= 32; i++) {
+            const w = Math.pow(i / 32, 1.45)
+            const dx = h.x * w,
+              dy = h.y * w,
+              dz = h.z * w
+            for (let j = 0; j <= 20; j++) {
+              const idx = (i * 21 + j) * 3
+              pos.array[idx] = base[idx] + dx
+              pos.array[idx + 1] = base[idx + 1] + dy
+              pos.array[idx + 2] = base[idx + 2] + dz
+            }
+          }
+          pos.needsUpdate = true
+        }
+      }
+      hairDeformed = !low
+    }
+
+    if (guitarRig) {
+      guitarRig.group.position.y = -0.416 + sec.guitarRecoil * 0.22
+      guitarRig.group.rotation.z = 0.22 + sec.guitarRecoil * 0.48
+      for (let s = 0; s < 6; s++) {
+        const entry = guitarRig.strings[s]
+        const amp = sec.guitarAmp[s]
+        if (amp > 0.002) {
+          const wave = Math.sin(sec.guitarPhase[s]) * amp * 0.036
+          const pos = entry.mesh.geometry.attributes.position
+          const base = entry.base
+          for (let k = 0; k < pos.count; k++) {
+            const bx = base[k * 3]
+            // String spans [-1.36, +1.36] along X; pin bridge & nut endpoints.
+            const u = clamp((bx + 1.36) / 2.72, 0, 1)
+            const profile = Math.sin(Math.PI * u)
+            pos.array[k * 3 + 1] = base[k * 3 + 1] + wave * profile
+            pos.array[k * 3 + 2] = base[k * 3 + 2] + Math.abs(wave) * profile * 0.4
+          }
+          pos.needsUpdate = true
+          entry.active = true
+        } else if (entry.active) {
+          entry.mesh.geometry.attributes.position.array.set(entry.base)
+          entry.mesh.geometry.attributes.position.needsUpdate = true
+          entry.active = false
+        }
+      }
+    }
+  }
+
+  function update(
+    {
+      frame,
+      motion,
+      preview,
+      dynamics,
+      alpha,
+      guitar,
+      specialtyTime,
+      jesterInteraction,
+      jesterLive,
+      silkenThreads,
+      now,
+    },
+    low = false,
+  ) {
+    const { x, y, angle, side, scale } = frame
+    const effectiveAlpha = alpha * (frame.fit ?? 1)
+    if (effectiveAlpha !== opacity) {
+      for (const mat of materials.values()) {
+        mat.opacity = effectiveAlpha
+        mat.transparent = effectiveAlpha < 1
+      }
+      opacity = effectiveAlpha
     }
     root.position.set(x / 100, y / 100, 0)
     root.rotation.z = angle
     root.scale.set((side * scale) / 100, scale / 100, scale / 100)
     const pose = poseRig(motion, preview, dynamics, characters[name]?.loose === true)
     body.position.copy(pose.origin)
-    body.rotation.set(dynamics.nod * 0.45, 0, pose.tilt)
+    body.rotation.set(
+      dynamics?.antiClip ? dynamics.pitch3d : (dynamics?.nod || 0) * 0.45,
+      dynamics?.antiClip ? dynamics.yaw || 0 : 0,
+      pose.tilt,
+    )
     const cascade =
       balls.length && preview && specialtyTime != null ? sampleCascade(specialtyTime) : null
     const interactive =
       balls.length && jesterLive && jesterInteraction
         ? sampleJesterInteraction(jesterInteraction, now, jesterHands(pose))
         : null
-    // Both wrist targets and airborne props share torso-local geometry. Catch
-    // targets blend to a fixed destination before the ball arrives.
     const juggling = cascade || interactive
     if (juggling) {
       for (const [index, target] of [
@@ -577,31 +874,53 @@ export function buildActor(scene, name, parts) {
       const gesture = sampleGuitarGesture(guitar, now)
       const fret = [1.39, 1.22, 1.04, 0.89][['C', 'G', 'Am', 'F'].indexOf(guitar?.chord || 'C')]
       for (const i of [0, 4]) {
-        // Let the wrist follow its fingertip in a small playable region while keeping
-        // the strumming hand over the strings and the fretting hand near the neck.
-        const x = clamp(motion[i].x * 0.14, -0.14, 0.14)
-        const y = clamp(motion[i].y * (i === 0 ? 0.17 : 0.1), -0.17, 0.17)
+        const gx = clamp(motion[i].x * 0.14, -0.14, 0.14)
+        const gy = clamp(motion[i].y * (i === 0 ? 0.17 : 0.1), -0.17, 0.17)
         const point =
           i === 0
-            ? new V(-0.48 + x + gesture.pickX, -0.4 + y + gesture.pickY, 1.43 + gesture.pickZ)
+            ? new V(-0.48 + gx + gesture.pickX, -0.4 + gy + gesture.pickY, 1.43 + gesture.pickZ)
             : new V(
-                fret + x + gesture.fretX,
-                -0.06 + y + 0.2 * (fret - 1.1) + gesture.fretY,
+                fret + gx + gesture.fretX,
+                -0.06 + gy + 0.2 * (fret - 1.1) + gesture.fretY,
                 1.35 + gesture.fretZ,
               )
         point.applyQuaternion(body.quaternion).add(pose.origin)
         pose.limbs[i] = solve(pose.limbs[i].start, point, 0.94, new V(i === 0 ? -1 : 1, -1, 0))
       }
     }
-    if (fabric) fabric.rotation.z = dynamics.wobble - dynamics.sway * 0.5
+
+    applySecondary(dynamics, low)
+
     head.position.copy(pose.face)
     head.rotation.set(
-      motion[2].y * -0.32 + dynamics.nod,
-      0.12 + motion[2].x * 0.45,
-      (preview ? 0.15 : 0) - motion[2].x * 0.44 + dynamics.wobble,
+      motion[2].y * -0.32 + (dynamics?.nod || 0),
+      0.12 + motion[2].x * 0.45 + (dynamics?.antiClip ? (dynamics.yaw || 0) * 0.35 : 0),
+      (preview ? 0.15 : 0) - motion[2].x * 0.44 + (dynamics?.wobble || 0),
     )
+
+    // Grounded contact shadow sharpens and darkens as the feet approach/plant on the stage floor
+    if (Number.isFinite(dynamics?.floorRigY) && effectiveAlpha > 0.05) {
+      const heightAboveFloor = Math.max(0, -2.55 + (dynamics.bob || 0) - dynamics.floorRigY)
+      const proximity = clamp(1 - heightAboveFloor / 2.2, 0, 1)
+      const planted = clamp(dynamics.floorContact || 0, 0, 1)
+      contactShadow.visible = proximity > 0.04
+      if (contactShadow.visible) {
+        contactShadow.position.set(pose.origin.x, dynamics.floorRigY + 0.02, pose.origin.z)
+        const spread = 1.32 - planted * 0.3 - proximity * 0.15
+        contactShadow.scale.set(spread, spread * 0.36, 1)
+        shadowMat.opacity = effectiveAlpha * (0.08 + proximity * 0.18 + planted * 0.16)
+      }
+    } else {
+      contactShadow.visible = false
+    }
+
+    root.updateMatrixWorld(true)
     ends[2] = head.localToWorld(crown.copy(attachment))
     for (const [i, move] of limbs) ends[i] = move(pose.limbs[i], motion[i])
+    for (const i of [0, 1, 2, 3, 4]) {
+      ends3d[i] = { x: ends[i].x, y: ends[i].y, z: ends[i].z }
+    }
+
     if (balls.length) {
       balls.forEach((ball, i) => {
         const position = juggling?.balls[i]
@@ -613,13 +932,33 @@ export function buildActor(scene, name, parts) {
       })
     }
 
+    // Step 3D Verlet threads directly in Three.js world space when live XPBD is active
+    if (dynamics?.threads && frame.markers?.length === 5 && !dynamics.kinematicOnly) {
+      const mapping = dynamics.activeMapping || [0, 1, 2, 3, 4]
+      const anchorsWorld = frame.markers.map((m, idx) => ({
+        x: m.x / 100,
+        y: m.y / 100,
+        z: (dynamics.pitch3d || 0) * 0.28 + (idx - 2) * (dynamics.yaw || 0) * 0.08,
+      }))
+      const attachWorld = mapping.map((partIdx) => ends3d[partIdx] || { x: x / 100, y: y / 100, z: 0 })
+      const slackByFinger = mapping.map((partIdx) => dynamics.stringSlack?.[partIdx] || 0)
+      dynamics.threads.update(anchorsWorld, attachWorld, slackByFinger, now ?? 0, dynamics.activeConfig)
+      silken.update(dynamics.threads.chains, !!silkenThreads, effectiveAlpha)
+    } else {
+      silken.update(null, false, 0)
+    }
+
     for (const pt of ends) pt.multiplyScalar(100)
     return ends
   }
+
   function dispose() {
+    silken.dispose()
     scene.remove(root)
+    shadowGeo.dispose()
+    shadowMat.dispose()
     root.traverse((obj) => {
-      if (obj.geometry && obj.geometry !== sphere) obj.geometry.dispose()
+      if (obj.geometry && obj.geometry !== sphere && obj.geometry !== shadowGeo) obj.geometry.dispose()
     })
     for (const mat of materials.values()) {
       if (parts) for (const val of Object.values(mat)) if (val?.isTexture) val.dispose()
@@ -680,7 +1019,17 @@ export function createPuppet(canvas) {
       }
       const actor = actors[i]
       actor.root.visible = !!player.alpha
-      if (player.alpha) player.ends = actor.update(player)
+      if (player.alpha) player.ends = actor.update(player, low)
+      else
+        actor.update(
+          {
+            ...player,
+            silkenThreads: false,
+            frame: player.frame || { x: 0, y: 0, angle: 0, side: 1, scale: 1, markers: [] },
+            motion: Array(5).fill({ x: 0, y: 0 }),
+          },
+          low,
+        )
     }
     renderer.render(scene, camera)
   }

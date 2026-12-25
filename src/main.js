@@ -18,7 +18,7 @@ import {
   colors,
   remap,
   project,
-  hangFrame,
+  groundedHangFrame,
   controls,
   clamp,
   compactPortrait,
@@ -45,6 +45,7 @@ import {
   Springs,
   AutoMotionStyle,
   characterMotionSettings,
+  resolveDuoCollision,
   settings,
   presets,
   ranges,
@@ -57,7 +58,10 @@ const stage = $('#stage'),
   metrics = $('#metrics')
 const mirror = $('#mirror'),
   strings = $('#strings'),
+  silken = $('#silken'),
+  foley = $('#foley'),
   calibrate = $('#calibrate')
+const duoCollisionState = { lastClack: -Infinity, slip: 0 }
 const sensitivity = $('#sensitivity'),
   smoothing = $('#smoothing')
 const camera = $('#camera'),
@@ -174,6 +178,9 @@ function defaults(index) {
     mapping: fingers.map((_, i) => i),
     dots: neutral.slice(),
     target: neutral.slice(),
+    bar: { x: 0, y: 0, angle: 0 },
+    barTarget: { x: 0, y: 0, angle: 0 },
+    silkenThreads: false,
     dynamics: new Springs(),
   }
 }
@@ -215,6 +222,8 @@ function clearHands(preserveGreeting = false) {
     resetJesterInteraction(p.jesterInteraction)
     p.dynamics = new Springs()
   }
+  duoCollisionState.lastClack = -Infinity
+  duoCollisionState.slip = 0
   updateCalibration()
 }
 function updateCalibration() {
@@ -237,6 +246,83 @@ const selects = fingers.map((finger, i) => {
 
   return select
 })
+function stageFloorY(h) {
+  if ($('#floor').checked) return h * (session ? 0.04 : 0.12)
+  return session ? clamp(h * 0.025, 8, 16) : h * 0.095
+}
+function triggerFoley(character, impact) {
+  if (!impact || !foley?.checked || $('#mute').checked || stageCast.mode === 'Music') return
+  const folk = character === 'Kathputli' || character === 'Folk Dancer'
+  audio.playFoley(impact.kind, impact.strength, folk)
+}
+const crossbarPivotLift = 2.92
+for (const player of players) {
+  const bar = document.createElement('button')
+  bar.type = 'button'
+  bar.className = 'crossbar'
+  let drag = null
+  bar.onpointerdown = (e) => {
+    if (session || player.animation.active) return
+    if (foley?.checked && !$('#mute').checked && stageCast.mode !== 'Music') void soundOn()
+    const rect = bar.getBoundingClientRect()
+    const localX = rect.width > 0 ? (e.clientX - rect.left) / rect.width - 0.5 : 0
+    drag = {
+      tiltMode: e.shiftKey || Math.abs(localX) > 0.3,
+      sideSign: localX >= 0 ? 1 : -1,
+      startX: e.clientX,
+      startY: e.clientY,
+      ox: player.barTarget.x,
+      oy: player.barTarget.y,
+      oa: player.barTarget.angle,
+    }
+    bar.setPointerCapture(e.pointerId)
+  }
+  bar.onpointermove = (e) => {
+    if (!drag || !bar.hasPointerCapture(e.pointerId) || session || player.animation.active) return
+    const w = Math.max(1, stage.clientWidth),
+      h = Math.max(1, stage.clientHeight)
+    const dx = e.clientX - drag.startX
+    const dy = drag.startY - e.clientY
+    if (drag.tiltMode || e.shiftKey) {
+      player.barTarget.angle = clamp(drag.oa + (dy * drag.sideSign * 0.012 - dx * 0.006), -0.78, 0.78)
+      player.barTarget.y = clamp(drag.oy + (dy / h) * 0.45, -0.46, 0.34)
+    } else {
+      player.barTarget.x = clamp(drag.ox + dx / w, -0.46, 0.46)
+      player.barTarget.y = clamp(drag.oy + dy / h, -0.46, 0.36)
+    }
+    schedule()
+  }
+  bar.onpointerup = bar.onpointercancel = () => {
+    drag = null
+  }
+  bar.ondblclick = () => {
+    if (session || player.animation.active) return
+    player.barTarget = { x: 0, y: 0, angle: 0 }
+    schedule()
+  }
+  bar.onwheel = (e) => {
+    if (session || player.animation.active) return
+    e.preventDefault()
+    player.barTarget.angle = clamp(player.barTarget.angle - Math.sign(e.deltaY) * 0.08, -0.78, 0.78)
+    schedule()
+  }
+  bar.onkeydown = (e) => {
+    if (session || player.animation.active) return
+    const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]
+    if (!delta) return
+    e.preventDefault()
+    if (foley?.checked && !$('#mute').checked && stageCast.mode !== 'Music') void soundOn()
+    if (e.shiftKey && delta[0]) {
+      player.barTarget.angle = clamp(player.barTarget.angle - delta[0] * 0.1, -0.78, 0.78)
+    } else {
+      player.barTarget.x = clamp(player.barTarget.x + delta[0] * 0.035, -0.46, 0.46)
+      player.barTarget.y = clamp(player.barTarget.y + delta[1] * 0.035, -0.46, 0.36)
+    }
+    schedule()
+  }
+  $('#markers').append(bar)
+  player.crossbar = bar
+}
 for (const player of players)
   player.handles = fingers.map((finger, i) => {
     const button = document.createElement('button')
@@ -251,15 +337,23 @@ for (const player of players)
       const w = stage.clientWidth,
         h = stage.clientHeight
       const frame = previewFrame(player, w, h)
+      const cx = clamp(x, 22, w - 22) - frame.x
+      const cy = clamp(y, 22, h - 22) - (frame.y + crossbarPivotLift * frame.scale)
+      const a = -(player.bar?.angle || 0)
+      const cos = Math.cos(a),
+        sin = Math.sin(a)
+      const rx = cx * cos - cy * sin
+      const ry = cx * sin + cy * cos + crossbarPivotLift * frame.scale
       player.target[i] = {
-        x: (clamp(x, 22, w - 22) - frame.x) / (frame.scale * 3),
-        y: (clamp(y, 22, h - 22) - frame.y) / (frame.scale * 3),
+        x: rx / (frame.scale * 3),
+        y: ry / (frame.scale * 3),
       }
       sampleGuitar(time)
       schedule()
     }
     button.onpointerdown = (e) => {
       if (player.character === 'Guitarist') soundOn()
+      else if (foley?.checked && !$('#mute').checked && stageCast.mode !== 'Music') void soundOn()
       sampleGuitar(e.timeStamp)
       button.setPointerCapture(e.pointerId)
     }
@@ -279,29 +373,55 @@ for (const player of players)
         sampleGuitar(e.timeStamp)
       }
       const frame = previewFrame(player, stage.clientWidth, stage.clientHeight)
-      moveTo(
-        frame.x + player.target[i].x * frame.scale * 3 + delta[0] * 12,
-        frame.y + player.target[i].y * frame.scale * 3 + delta[1] * 12,
-        e.timeStamp,
-      )
+      const current = frame.markers[i]
+      moveTo(current.x + delta[0] * 12, current.y + delta[1] * 12, e.timeStamp)
     }
     $('#markers').append(button)
+    const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    curve.setAttribute('stroke', colors[i])
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-    line.setAttribute('stroke', colors[i])
+    line.setAttribute('stroke', 'transparent')
     const pin = document.createElementNS(line.namespaceURI, 'circle')
     pin.setAttribute('fill', colors[i])
     pin.setAttribute('stroke', 'none')
-    $('#threads').append(line, pin)
-    return { button, line, pin }
+    $('#threads').append(curve, line, pin)
+    return { button, curve, line, pin }
   })
 
-function previewFrame(player, w, h) {
+function previewFrame(player, w, h, floorY = stageFloorY(h)) {
   const compact = w < 580 || stageCast.duo
   const scale = Math.min(w / (stageCast.duo ? 13.3 : 6.6), h / (compact ? 10.4 : 9))
-  const x = stageCast.duo ? w * (player.index ? 0.75 : 0.25) : w / 2 + (compact ? 0 : scale * 0.23),
-    y = h * (compact ? 0.463 : 0.5)
-  const markers = player.dots.map((pt) => ({ x: x + pt.x * scale * 3, y: y + pt.y * scale * 3 }))
-  return { x, y, scale, angle: 0, side: 1, markers }
+  const baseX = stageCast.duo ? w * (player.index ? 0.75 : 0.25) : w / 2 + (compact ? 0 : scale * 0.23),
+    baseY = h * (compact ? 0.463 : 0.5)
+  const bar = player.bar || { x: 0, y: 0, angle: 0 }
+  const x = clamp(baseX + bar.x * w, scale * 1.35, w - scale * 1.35)
+  const minFloorRoot = floorY + scale * 1.65
+  const rawY = baseY + bar.y * h
+  const standingRoot = floorY + scale * 2.62
+  const crouch = rawY < standingRoot ? clamp((standingRoot - rawY) / (scale * 0.97), 0, 1) : 0
+  const y = clamp(rawY, minFloorRoot, h - scale * 3.2)
+  const pivotY = y + crossbarPivotLift * scale
+  const cos = Math.cos(bar.angle),
+    sin = Math.sin(bar.angle)
+  const markers = player.dots.map((pt) => {
+    const lx = pt.x * scale * 3
+    const ly = pt.y * scale * 3 - crossbarPivotLift * scale
+    return {
+      x: x + lx * cos - ly * sin,
+      y: pivotY + lx * sin + ly * cos,
+    }
+  })
+  return {
+    x,
+    y,
+    scale,
+    angle: Math.sin(bar.angle) * 0.35,
+    barAngle: bar.angle,
+    side: 1,
+    floorY,
+    crouch,
+    markers,
+  }
 }
 function schedule() {
   if (!animation) animation = requestAnimationFrame(draw)
@@ -333,6 +453,9 @@ function prepare(p, w, h, now, beatMs, popActive, popElapsed) {
     p.alpha = 1
     p.frame = pose.frame
     p.motion = pose.motion
+    p.silkenThreads = false
+    dynamics.clearKinematic()
+    dynamics.kinematicOnly = true
     Object.assign(dynamics, pose.secondary)
     p.toward =
       stageCast.duo && players[1 - p.index].frame
@@ -347,6 +470,9 @@ function prepare(p, w, h, now, beatMs, popActive, popElapsed) {
     p.dynamics = dynamics = new Springs()
   }
   p.preview = !session
+  p.silkenThreads = !!silken?.checked
+  dynamics.kinematicOnly = false
+  const floorY = stageFloorY(h)
   const useAuto = p.preset === 'Auto'
   let physical = useAuto ? characterMotionSettings(p.character) : p.physics
   let motion
@@ -369,10 +495,10 @@ function prepare(p, w, h, now, beatMs, popActive, popElapsed) {
       dynamics.autoMotion.update(hand.pose, hand.neutralOrientation, now, tracked)
       physical = characterMotionSettings(p.character, dynamics.autoMotion.amount)
     }
-    // Placement follows absolute screen roll. Auto pitch still changes
-    // the motion tuning, but an upright palm stays in compact control.
+    // Placement follows absolute screen roll; physical floor plants feet and
+    // buckles knees instead of shrinking the puppet at the lower stage.
     const depth = dynamics.hangDepth(projected.angle, now, tracked)
-    p.frame = hangFrame(projected, w, h, depth)
+    p.frame = groundedHangFrame(projected, w, h, depth, floorY)
     if (!hand.tracking || hand.recovering) dynamics.resetSuspension()
     motion = controls(hand.pose.local, hand.neutral, mapping, sensitivity)
     schedule()
@@ -387,12 +513,34 @@ function prepare(p, w, h, now, beatMs, popActive, popElapsed) {
       schedule()
       return { x: pt.x + dx * t, y: pt.y + dy * t }
     })
-    p.frame = previewFrame(p, w, h)
+    const barDx = p.barTarget.x - p.bar.x,
+      barDy = p.barTarget.y - p.bar.y,
+      barDa = p.barTarget.angle - p.bar.angle
+    if (Math.hypot(barDx, barDy, barDa) > 0.001) {
+      const barT = 1 - Math.exp(-dt / 26)
+      p.bar = {
+        x: p.bar.x + barDx * barT,
+        y: p.bar.y + barDy * barT,
+        angle: p.bar.angle + barDa * barT,
+      }
+      schedule()
+    } else {
+      p.bar = { ...p.barTarget }
+    }
+    p.frame = previewFrame(p, w, h, floorY)
     motion = controls(p.dots, neutral, mapping, sensitivity)
   }
   updateStroke(p, now)
   const began = metrics.hidden ? 0 : performance.now()
-  p.motion = dynamics.advance(motion, p.frame, now, physical, characters[p.character]?.speed || 1)
+  p.motion = dynamics.advance(motion, p.frame, now, physical, characters[p.character]?.speed || 1, {
+    pitch: session ? hand.pose?.pitch : null,
+    neutralPitch: session ? hand.neutralOrientation?.pitch : 0,
+    floorY,
+    character: p.character,
+  })
+  dynamics.activeMapping = mapping
+  dynamics.activeConfig = physical
+  if (dynamics.impactEvent) triggerFoley(p.character, dynamics.impactEvent)
   if (!metrics.hidden) physicsMs += performance.now() - began
   const other = players[1 - p.index]
   p.toward = stageCast.duo && other.frame ? Math.sign(other.frame.x - p.frame.x) * p.frame.side : 1
@@ -524,6 +672,14 @@ function draw(now) {
   else soloPop.stop()
   if (!popActive) popClock.reset()
   for (const p of stageCast.cast) prepare(p, w, h, now, beatMs, popActive, popElapsed)
+  if (stageCast.duo) {
+    const duoImpact = resolveDuoCollision(players[0], players[1], now, duoCollisionState)
+    if (duoImpact) {
+      triggerFoley('Kathputli', duoImpact)
+      schedule()
+    }
+    if (Math.abs(duoCollisionState.slip) > 0.004) schedule()
+  }
   render(w, h, stageCast.cast, $('#warm').checked, quality.performance(now, $('#quality').value))
   const response =
     stageCast.mode === 'Solo'
@@ -548,16 +704,39 @@ function draw(now) {
   )
   updateAnimationUI()
 }
-function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
+function drawStrings(player, h) {
+  const { handles, crossbar, frame, ends, mapping, alpha, dynamics, animation } = player
   const size = session
     ? clamp((frame?.scale || 0) * 0.34, 9, 20)
-    : clamp(frame.scale * 0.3, stageCast.duo ? 12 : 16, 34)
-  handles.forEach(({ button, line, pin }, i) => {
+    : clamp((frame?.scale || 0) * 0.3, stageCast.duo ? 12 : 16, 34)
+  if (crossbar) {
+    const showBar =
+      !session &&
+      !animation.active &&
+      stageCast.cast.includes(player) &&
+      $('#showMarkers').checked &&
+      alpha > 0 &&
+      frame
+    crossbar.hidden = !showBar
+    if (showBar) {
+      const minMarkerY = Math.min(...frame.markers.map((m) => m.y))
+      const barY = Math.min(frame.y + crossbarPivotLift * frame.scale, minMarkerY - 39)
+      crossbar.style.opacity = alpha
+      crossbar.style.width = clamp(frame.scale * 3.85, 64, 210) + 'px'
+      crossbar.style.left = frame.x + 'px'
+      crossbar.style.top = h - barY + 'px'
+      crossbar.style.setProperty('--bar-angle', -(frame.barAngle || 0) + 'rad')
+    }
+  }
+  handles.forEach(({ button, curve, line, pin }, i) => {
     button.style.opacity = alpha
-    line.style.opacity = pin.style.opacity = alpha * (frame?.fit ?? 1)
-    if (!alpha) return
+    const threadAlpha = alpha * (frame?.fit ?? 1)
+    curve.style.opacity = line.style.opacity = pin.style.opacity = threadAlpha
+    if (!alpha || !frame || !ends) return
     button.style.setProperty('--size', size + 'px')
-    line.style.strokeWidth = clamp(size * 0.084, 1.55, 2.65)
+    const width = clamp(size * 0.084, 1.55, 2.65)
+    curve.style.strokeWidth = width
+    line.style.strokeWidth = width
     const { x, y } = frame.markers[i],
       end = ends[mapping[i]]
     button.style.left = x + 'px'
@@ -566,6 +745,8 @@ function drawStrings({ handles, frame, ends, mapping, alpha }, h) {
     line.setAttribute('y1', h - y)
     line.setAttribute('x2', end.x)
     line.setAttribute('y2', h - end.y)
+    const verletPath = !animation.active && dynamics?.threads?.svgPath(i, h)
+    curve.setAttribute('d', verletPath || `M${x},${h - y} L${end.x},${h - end.y}`)
     pin.setAttribute('cx', end.x)
     pin.setAttribute('cy', h - end.y)
     pin.setAttribute('r', size * 0.145)
@@ -656,10 +837,12 @@ function updateAnimationUI() {
   $('#undo-animation').disabled = !state.canUndo
   $('#redo-animation').disabled = !state.canRedo
   $('#save-sequence').disabled = !sequence.keyframes.length
-  for (const actor of players)
+  for (const actor of players) {
+    if (actor.crossbar) actor.crossbar.disabled = !!session || actor.animation.active
     actor.handles.forEach(({ button }) => {
       button.disabled = !!session || actor.animation.active
     })
+  }
 }
 function animationStatus(text) {
   $('#animation-status').textContent = text
@@ -802,6 +985,11 @@ async function soundOn() {
 }
 function play(p, event) {
   if (!event) return
+  if (p.dynamics?.secondary) {
+    const chordBrush = event.pitches.length >= 3
+    const strIdx = chordBrush ? 0 : clamp(Math.round(((event.pitches[0] ?? 60) - 45) / 6), 1, 4)
+    p.dynamics.secondary.pluckString(strIdx, event.velocity)
+  }
   if (p === selected()) $('#chord').value = p.guitar.chord
   if (!audio.play(event) && !$('#mute').checked) message('Tap Music or a finger marker to enable sound.')
   schedule()
@@ -1056,14 +1244,27 @@ function refresh() {
   const active = selected()
   selects.forEach((select, i) => (select.value = active.mapping[i]))
   for (const p of players) {
-    p.handles.forEach(({ button, line, pin }, i) => {
+    if (p.crossbar) {
+      p.crossbar.setAttribute(
+        'aria-label',
+        p.name +
+          ' · Marionette control bar. Drag to swing or lower to the floor; drag ends or Shift+Arrow keys to tilt.',
+      )
+      p.crossbar.disabled = !!session || p.animation.active
+      p.crossbar.hidden =
+        !!session || p.animation.active || !stageCast.cast.includes(p) || !$('#showMarkers').checked
+    }
+    p.handles.forEach(({ button, curve, line, pin }, i) => {
       button.setAttribute(
         'aria-label',
         p.name + ' · ' + fingers[i] + ' controls ' + parts[p.mapping[i]] + '. Use arrow keys to move.',
       )
       button.disabled = !!session || p.animation.active
       button.hidden = !stageCast.cast.includes(p) || !$('#showMarkers').checked
-      line.style.display = pin.style.display = stageCast.cast.includes(p) ? '' : 'none'
+      curve.style.display =
+        line.style.display =
+        pin.style.display =
+          stageCast.cast.includes(p) ? '' : 'none'
     })
   }
   for (const b of $('#modes').children) {
@@ -1179,13 +1380,15 @@ for (const input of [sensitivity, smoothing])
     selected()[input.id] = +input.value
     refresh()
   }
-for (const input of [strings, $('#showMarkers')]) input.oninput = refresh
+for (const input of [strings, silken, $('#showMarkers')]) input.oninput = refresh
 $('#reset').onclick = () => {
   voice?.stop()
   stopAudio()
   $('#quality').value = 'Auto'
   $('#volume').value = 65
   $('#mute').checked = false
+  silken.checked = false
+  foley.checked = true
   handFocusToggle.checked = false
   handFocusToggle.onchange()
   $('#debug').checked = false

@@ -499,6 +499,56 @@ video.mirrored {
 .live .dot {
   pointer-events: none;
 }
+.crossbar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -50%) rotate(var(--bar-angle, 0rad));
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.crossbar::before {
+  content: '';
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 8px 50%, #ffe6a8 2.2px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 8px) 50%, #ffe6a8 2.2px, transparent 2.8px),
+    linear-gradient(180deg, #e3a868, #965224);
+  border: 1.5px solid #ffffffba;
+  box-shadow: 0 3px 9px #0e0a1447;
+  transition: transform 0.12s ease;
+}
+.crossbar:hover:not(:disabled) {
+  background: transparent;
+}
+.crossbar:hover:not(:disabled)::before,
+.crossbar:active:not(:disabled)::before {
+  transform: scaleY(1.18);
+}
+.crossbar:active {
+  cursor: grabbing;
+}
+.crossbar:disabled {
+  pointer-events: none;
+}
+.live .crossbar,
+.crossbar[hidden] {
+  display: none;
+}
+#threads path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .live #overlay {
   transition: opacity 0.1s;
 }

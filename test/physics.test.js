@@ -1,15 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Scene } from 'three'
 import {
   AutoMotionStyle,
   Springs,
+  VerletThreads,
   motionSettings,
   characterMotionSettings,
   orientationAmount,
   presets,
+  resolveDuoCollision,
   settings,
 } from '../src/physics.js'
 import { characters } from '../src/performance.js'
+import { groundedHangFrame, hangFrame } from '../src/tracking.js'
+import { poseRig } from '../src/rig.js'
+import { buildActor } from '../src/puppet.js'
+import { AudioEngine } from '../src/music.js'
 
 const frame = { x: 0, y: 0, scale: 60, angle: 0, side: 1 }
 function run(config, rapid = false) {
@@ -340,4 +347,248 @@ test('taut string control tracks rapid finger pulls while torso gravity remains 
     assert.ok(Math.abs(sim.motion[0].x) < 0.001)
     assert.ok(Math.abs(sim.bob - sag) < 0.001, 'torso gravity still settles independently')
   }
+})
+
+test('XPBD unilateral strings go slack on rapid drops and form catenary sag below taut chords', () => {
+  const sim = new Springs()
+  const config = settings('Natural Swing')
+  const ctx = { floorY: -400, character: 'Street Star', pitch: 0.35, neutralPitch: 0 }
+  const targets = Array.from({ length: 5 }, () => ({ x: 0, y: 0.55 }))
+  for (let i = 0; i < 120; i++) {
+    sim.advance(targets, { ...frame, y: 320 }, (i * 1000) / 60, config, 1.18, ctx)
+  }
+  assert.ok(sim.stringSlack[0] < 0.05)
+  assert.ok(sim.pitch3d > 0.05, 'palm pitch drives 3D forward torso tilt')
+
+  // Drop left-hand finger suddenly faster than gravity; asymmetric pull also induces 3D yaw.
+  targets[0].y = -0.95
+  targets[4].y = 0.75
+  targets[4].x = 0.5
+  let peakSlack = 0
+  for (let i = 120; i < 145; i++) {
+    sim.advance(targets, { ...frame, y: 320 }, (i * 1000) / 60, config, 1.18, ctx)
+    peakSlack = Math.max(peakSlack, sim.stringSlack[0])
+  }
+  assert.ok(peakSlack > 0.18, `expected unilateral string slack on rapid drop, got ${peakSlack}`)
+  assert.ok(Math.abs(sim.yaw) > 0.04, `expected asymmetric 3D torso yaw twist, got ${sim.yaw}`)
+
+  // Verify 7-node 3D Verlet catenary sag vs taut line
+  const tautThreads = new VerletThreads()
+  const slackThreads = new VerletThreads()
+  const anchors = Array.from({ length: 5 }, (_, i) => ({ x: 2 + i * 0.4, y: 4.2, z: 0 }))
+  const attach = Array.from({ length: 5 }, (_, i) => ({ x: 2.1 + i * 0.4, y: 2.4, z: 0.15 }))
+  for (let i = 0; i < 90; i++) {
+    const now = (i * 1000) / 60
+    tautThreads.update(anchors, attach, [0, 0, 0, 0, 0], now, config)
+    slackThreads.update(anchors, attach, [0.85, 0.85, 0.85, 0.85, 0.85], now, config)
+  }
+  const midYLinear = (anchors[0].y + attach[0].y) * 0.5
+  assert.ok(
+    slackThreads.chains[0][3].y < tautThreads.chains[0][3].y - 0.12,
+    'slack Verlet string bows visibly deeper than taut string',
+  )
+  assert.ok(tautThreads.chains[0][3].y > midYLinear - 0.05)
+  assert.match(slackThreads.svgPath(0, 600), /^M\d+\.\d+,\d+\.\d+ Q/)
+})
+
+test('physical stage floor plants feet, buckles knees with exact bone lengths, and fires landing impact', () => {
+  const hand = {
+    x: 400,
+    y: 255,
+    scale: 170,
+    angle: Math.PI / 2,
+    side: 1,
+    palm: Array.from({ length: 5 }, (_, i) => ({ x: 350 + i * 25, y: 265 })),
+    markers: Array.from({ length: 5 }, (_, i) => ({ x: 340 + i * 30, y: 260 })),
+  }
+  const legacy = hangFrame(hand, 800, 600, 1)
+  const grounded = groundedHangFrame(hand, 800, 600, 1, 15)
+  assert.ok(
+    grounded.scale > legacy.scale * 1.15 && grounded.crouch > 0.2,
+    'grounded floor keeps full scale and crouches instead of immediately shrinking',
+  )
+
+  const sim = new Springs()
+  const config = settings()
+  const targets = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }))
+  let landed = null
+  for (let i = 0; i < 90; i++) {
+    const y = Math.max(155, 340 - i * 8)
+    const crouch = y < 220 ? (220 - y) / 90 : 0
+    sim.advance(
+      targets,
+      { ...frame, x: 400, y, scale: 65, floorY: 60, crouch },
+      (i * 1000) / 60,
+      config,
+      1,
+      { floorY: 60, character: 'Kathputli' },
+    )
+    if (sim.impactEvent) landed ||= sim.impactEvent
+  }
+  assert.ok(
+    landed && landed.kind === 'land' && landed.strength >= 0.18,
+    'emits debounced floor landing impact',
+  )
+  assert.ok(sim.stringSlack[1] > 0.25, 'floor crouch slackens leg strings')
+
+  const rig = poseRig(sim.motion, false, sim, true)
+  const minAnkleY = sim.floorRigY + 0.34
+  for (const foot of [1, 3]) {
+    const leg = rig.limbs[foot]
+    assert.ok(leg.end.y >= minAnkleY - 1e-6, 'planted foot never penetrates floor')
+    assert.ok(Math.abs(leg.start.distanceTo(leg.joint) - 0.97) < 1e-6)
+    assert.ok(Math.abs(leg.joint.distanceTo(leg.end) - 0.97) < 1e-6)
+  }
+})
+
+test('capsule anti-clipping separates crossed hands and torso/guitar penetrations while keeping exact bone lengths', () => {
+  const crossed = [
+    { x: 1.2, y: -0.2 },
+    { x: 0.9, y: 0 },
+    { x: 0, y: 0 },
+    { x: -0.9, y: 0 },
+    { x: -1.2, y: -0.2 },
+  ]
+  const pose = poseRig(
+    crossed,
+    false,
+    { antiClip: true, hasGuitar: true, yaw: 0.2, pitch3d: 0.15 },
+    true,
+  )
+  assert.ok(
+    pose.limbs[0].end.distanceTo(pose.limbs[4].end) >= 0.32,
+    'left and right hands do not overlap inside each other',
+  )
+  for (const armIdx of [0, 4]) {
+    const arm = pose.limbs[armIdx]
+    assert.ok(Math.abs(arm.start.distanceTo(arm.joint) - 0.94) < 1e-6)
+    assert.ok(Math.abs(arm.joint.distanceTo(arm.end) - 0.94) < 1e-6)
+  }
+})
+
+test('secondary character physics, 3D silken threads, and low-quality fallback deform and dispose cleanly', () => {
+  const scene = new Scene()
+  for (const name of ['Kathputli', 'Folk Dancer', 'Street Star', 'Guitarist']) {
+    const actor = buildActor(scene, name)
+    const sim = new Springs()
+    const cfg = settings('Natural Swing')
+    const targets = Array.from({ length: 5 }, (_, i) => ({ x: i === 4 ? 0.7 : -0.3, y: 0.35 }))
+    sim.secondary.pluckString(0, 0.9)
+    for (let i = 0; i < 40; i++) {
+      sim.advance(
+        targets,
+        {
+          x: 360 + Math.sin(i * 0.3) * 45,
+          y: 300,
+          scale: 75,
+          angle: 0.2,
+          side: 1,
+          floorY: 50,
+          crouch: 0.2,
+          markers: Array.from({ length: 5 }, (_, m) => ({ x: 280 + m * 40, y: 490 })),
+        },
+        (i * 1000) / 60,
+        cfg,
+        1.2,
+        { floorY: 50, character: name, pitch: 0.25, neutralPitch: 0 },
+      )
+    }
+    sim.activeMapping = [0, 1, 2, 3, 4]
+    sim.activeConfig = cfg
+    const actorFrame = {
+      x: 360,
+      y: 300,
+      scale: 75,
+      angle: 0.1,
+      side: 1,
+      fit: 1,
+      markers: Array.from({ length: 5 }, (_, m) => ({ x: 280 + m * 40, y: 490 })),
+    }
+    const endsHQ = actor.update(
+      {
+        frame: actorFrame,
+        motion: sim.motion,
+        preview: false,
+        dynamics: sim,
+        alpha: 1,
+        guitar: { chord: 'G' },
+        silkenThreads: true,
+        now: 700,
+      },
+      false,
+    )
+    assert.equal(endsHQ.length, 5)
+    assert.ok(endsHQ.every((pt) => [pt.x, pt.y, pt.z].every(Number.isFinite)))
+    // Adaptive Performance (low) tier switch
+    const endsLow = actor.update(
+      {
+        frame: actorFrame,
+        motion: sim.motion,
+        preview: false,
+        dynamics: sim,
+        alpha: 1,
+        guitar: { chord: 'G' },
+        silkenThreads: false,
+        now: 716,
+      },
+      true,
+    )
+    assert.equal(endsLow.length, 5)
+    actor.dispose()
+    assert.equal(scene.children.length, 0, `${name} disposes actor and 3D silken threads cleanly`)
+  }
+})
+
+test('Duo soft 2.5D collision transfers bump momentum, slips in Z on crossover, and synthesizes foley', () => {
+  const a = {
+    alpha: 1,
+    frame: { x: 350, y: 300, scale: 70 },
+    dynamics: new Springs(),
+    animation: { active: false },
+  }
+  const b = {
+    alpha: 1,
+    frame: { x: 430, y: 300, scale: 70 },
+    dynamics: new Springs(),
+    animation: { active: false },
+  }
+  a.dynamics.points[5].vx = 2.4
+  b.dynamics.points[5].vx = -2.1
+  const state = { lastClack: -Infinity, slip: 0 }
+  const impact = resolveDuoCollision(a, b, 500, state)
+  assert.ok(impact && impact.kind === 'bump' && impact.strength > 0.2)
+  assert.ok(a.dynamics.duoPushX < 0 && b.dynamics.duoPushX > 0)
+
+  // Deep crossover ramps Z-slip so puppets pass smoothly in depth
+  a.frame.x = 395
+  b.frame.x = 405
+  for (let i = 0; i < 15; i++) resolveDuoCollision(a, b, 600 + i * 16, state)
+  assert.ok(a.dynamics.duoZSlip < -0.15 && b.dynamics.duoZSlip > 0.15)
+
+  // Foley buffer fallback synthesis produces bounded decaying audio
+  const engine = new AudioEngine()
+  const played = []
+  engine.ctx = {
+    state: 'running',
+    currentTime: 0,
+    sampleRate: 22050,
+    createBuffer: (_c, length, rate) => {
+      const data = new Float32Array(length)
+      return { duration: length / rate, getChannelData: () => data }
+    },
+    createGain: () => ({ gain: { value: 1 }, connect() {} }),
+    createBufferSource: () => ({
+      buffer: null,
+      connect() {},
+      start() {
+        played.push(this.buffer.getChannelData(0))
+      },
+    }),
+  }
+  engine.output = {}
+  assert.equal(engine.playFoley('land', 0.8, true), true)
+  assert.equal(played.length, 2, 'plays wooden tap + ghungroo shimmer for folk character')
+  assert.ok(
+    played.every((buf) => buf.some((v) => Math.abs(v) > 0.05) && buf.every((v) => Math.abs(v) <= 1)),
+  )
 })

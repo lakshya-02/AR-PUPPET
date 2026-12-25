@@ -281,6 +281,49 @@ export function pluck(samples, rate, midi, random = Math.random, guided = false)
     samples[i] *= Math.min(1, i / attack) * (1 - i / samples.length) ** (guided ? 1.3 : 2)
 }
 
+function synthesizeFoley(out, rate, kind) {
+  const n = out.length
+  if (kind === 'ghungroo') {
+    const partials = [2840, 3610, 4490, 5720]
+    const onsets = [0, 0.011, 0.023]
+    for (let i = 0; i < n; i++) {
+      const t = i / rate
+      let sample = 0
+      for (let b = 0; b < onsets.length; b++) {
+        const dt = t - onsets[b]
+        if (dt < 0) continue
+        const env = Math.exp(-dt * 26) * (1 - Math.exp(-dt * 900))
+        for (let p = 0; p < partials.length; p++) {
+          sample += Math.sin(2 * Math.PI * partials[p] * (1 + b * 0.018) * dt) * env * (0.28 / (p + 1))
+        }
+      }
+      out[i] = clamp(sample, -0.9, 0.9)
+    }
+    return
+  }
+  const modes =
+    kind === 'bump' || kind === 'clap'
+      ? [
+          [490, 42, 0.55],
+          [960, 58, 0.36],
+          [1710, 85, 0.2],
+        ]
+      : [
+          [185, 28, 0.62],
+          [590, 48, 0.34],
+          [1160, 74, 0.18],
+        ]
+  for (let i = 0; i < n; i++) {
+    const t = i / rate
+    const click = Math.exp(-t * 420) * Math.sin(2 * Math.PI * 1400 * t) * 0.25
+    let body = 0
+    for (const [freq, decay, amp] of modes) {
+      body += Math.sin(2 * Math.PI * freq * t) * Math.exp(-t * decay) * amp
+    }
+    out[i] = clamp(click + body, -0.95, 0.95)
+  }
+}
+
 export class AudioEngine {
   buffers = new Map()
   async enable() {
@@ -389,6 +432,87 @@ export class AudioEngine {
         source.start(when + i * (guided ? 0.027 : 0.014))
       }
     })
+    return true
+  }
+  playFoley(kind = 'land', strength = 0.5, folkBells = false) {
+    if (this.ctx?.state !== 'running' || !this.output) return false
+    const ctx = this.ctx
+    const now = ctx.currentTime
+    const s = clamp(strength, 0.1, 1)
+
+    // Prefer zero-allocation Web Audio modal oscillators in browsers so foley
+    // mixes cleanly into output & recordings without touching sample buffers.
+    if (typeof ctx.createOscillator === 'function') {
+      const modes =
+        kind === 'bump' || kind === 'clap'
+          ? [
+              [490, 0.045, 0.09],
+              [960, 0.032, 0.055],
+              [1710, 0.02, 0.03],
+            ]
+          : [
+              [185, 0.065, 0.11],
+              [590, 0.038, 0.055],
+              [1160, 0.024, 0.028],
+            ]
+      for (const [freq, dur, amp] of modes) {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime?.(freq, now)
+        osc.frequency.exponentialRampToValueAtTime?.(Math.max(60, freq * 0.72), now + dur)
+        const peak = clamp(s * amp, 0.002, 0.22)
+        gain.gain.value = peak
+        gain.gain.setValueAtTime?.(peak, now)
+        gain.gain.exponentialRampToValueAtTime?.(0.0008, now + dur)
+        osc.connect(gain)
+        gain.connect(this.output)
+        osc.start(now)
+        osc.stop(now + dur + 0.005)
+      }
+      if (folkBells) {
+        const bellFreqs = [2840, 3610, 4490]
+        bellFreqs.forEach((freq, idx) => {
+          const onset = now + idx * 0.011
+          const dur = 0.12
+          const osc = ctx.createOscillator()
+          const gain = ctx.createGain()
+          osc.type = 'sine'
+          osc.frequency.value = freq
+          const peak = clamp(s * (0.026 / (idx + 1)), 0.001, 0.08)
+          gain.gain.value = peak
+          gain.gain.setValueAtTime?.(peak, onset)
+          gain.gain.exponentialRampToValueAtTime?.(0.0005, onset + dur)
+          osc.connect(gain)
+          gain.connect(this.output)
+          osc.start(onset)
+          osc.stop(onset + dur + 0.005)
+        })
+      }
+      return true
+    }
+
+    const trigger = (tag, level, durationSec) => {
+      const key = `foley:${tag}`
+      if (!this.buffers.has(key)) {
+        const buffer = ctx.createBuffer(
+          1,
+          Math.max(1, Math.round(ctx.sampleRate * durationSec)),
+          ctx.sampleRate,
+        )
+        synthesizeFoley(buffer.getChannelData(0), ctx.sampleRate, tag)
+        this.buffers.set(key, buffer)
+      }
+      const gain = ctx.createGain()
+      gain.gain.value = clamp(level, 0.01, 0.36)
+      gain.connect(this.output)
+      const source = ctx.createBufferSource()
+      source.buffer = this.buffers.get(key)
+      source.connect(gain)
+      source.start(now)
+    }
+    trigger(kind === 'bump' || kind === 'clap' ? 'bump' : 'land', s * 0.17, 0.1)
+    if (folkBells) trigger('ghungroo', s * 0.11, 0.2)
     return true
   }
   backing(on) {

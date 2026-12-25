@@ -137,9 +137,54 @@ export function hangFrame(hand, width, height, depth = hangAmount(hand.angle)) {
     scale,
     fit,
     hangDepth: hanging,
+    floorY: margin,
+    crouch: 0,
     // A suspended doll can sway with palm roll but gravity keeps it upright,
     // even when the user points their fingertips downward.
     angle: Math.sin(hand.angle) * 0.35,
+  }
+}
+
+// Physical floor variant: lowering the hand keeps the marionette at full size
+// while its feet plant on the floor and its knees/hips buckle (crouch 0..1),
+// slackening the strings before any extreme bottom-bezel shrink occurs.
+export function groundedHangFrame(hand, width, height, depth = hangAmount(hand.angle), floorY = null) {
+  const base = hangFrame(hand, width, height, depth)
+  const compact = compactPortrait(width, height)
+  const hanging = clamp(depth, 0, 1)
+  const margin = clamp(height * 0.025, 8, 16)
+  const stageFloor = Number.isFinite(floorY) ? Math.max(margin, floorY) : margin
+  const headClearance = 3.9
+  const footClearance = 2.75
+  const standingSpan = headClearance + 3.6
+  const crouchedSpan = headClearance + 1.35
+  const normalSize = Math.min(hand.scale / 4.25, width / 6.5, (height - 2 * margin) / standingSpan)
+  const controlledSize = Math.min(normalSize, (height * 0.64) / standingSpan)
+  const desiredScale = mix(controlledSize, normalSize, hanging)
+  const headTop = base.y + headClearance * base.scale
+  const available = headTop - stageFloor
+  if (available <= 0 || desiredScale <= 0.1) return { ...base, floorY: stageFloor, crouch: 0 }
+  // Maintain full puppet scale through the crouch travel window; only compress
+  // scale if the hand itself drops below a fully crouched marionette.
+  const scale = clamp(available / crouchedSpan, 0.1, desiredScale)
+  const fit = compact ? clamp((scale - 1.5) / 4.5, 0, 1) : clamp((scale - 2) / 8, 0, 1)
+  const standingNeed = (headClearance + footClearance) * scale
+  const minNeed = crouchedSpan * scale
+  const crouch =
+    standingNeed > minNeed ? clamp((standingNeed - available) / (standingNeed - minNeed), 0, 1) : 0
+  const y = Math.max(
+    stageFloor + (footClearance - crouch * 0.95) * scale,
+    headTop - headClearance * scale,
+  )
+  const horizontalClearance = Math.min(width / 2, 2.8 * scale + 8)
+  return {
+    ...base,
+    x: clamp(hand.x, horizontalClearance, width - horizontalClearance),
+    y,
+    scale,
+    fit,
+    floorY: stageFloor,
+    crouch,
   }
 }
 
